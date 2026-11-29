@@ -17,6 +17,7 @@ Ui :: struct {
 	show_demo:      bool,
 	wants_keyboard: bool,
 	inspector:      Imgui_Inspector,
+	selected:       Thing,
 }
 
 get_ui :: proc(stuff: Stuff) -> Ui {
@@ -232,15 +233,23 @@ ui_system :: proc(stuff: Stuff) {
 		for thing in ecs.query_iter(&query) {
 			if !imgui.TreeNodeEx(thing_label(stuff, thing), {.SpanAvailWidth, .FramePadding}) do continue
 
-			ui_inspect_part(&ui.inspector, stuff, thing, .Transform, Transform)
-			ui_inspect_part(&ui.inspector, stuff, thing, .Camera, Camera)
-			ui_inspect_part(&ui.inspector, stuff, thing, .Shape, Shape)
-			ui_inspect_part(&ui.inspector, stuff, thing, .Light, Light)
-			ui_inspect_part(&ui.inspector, stuff, thing, .Animation, Animation)
+			ui_inspect_parts(&ui.inspector, stuff, thing)
 			imgui.TreePop()
 		}
 	}
 	imgui.End()
+
+	if ui.selected != {} && ecs.is_alive(stuff, ui.selected) {
+		open := true
+
+		title := fmt.ctprintf("%s###selected", thing_label(stuff, ui.selected))
+
+		imgui.SetNextWindowPos({320, 10}, .FirstUseEver)
+		if imgui.Begin(title, &open) do ui_inspect_parts(&ui.inspector, stuff, ui.selected)
+		imgui.End()
+
+		if !open do ui.selected = {}
+	}
 
 	if ui.show_demo do imgui.ShowDemoWindow(&ui.show_demo)
 }
@@ -253,6 +262,15 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 	else if ecs.has(stuff, thing, .Shape) do kind = "Shape"
 
 	return fmt.ctprintf("%s #%d gen %d", kind, thing.idx, thing.gen)
+}
+
+@(private = "file")
+ui_inspect_parts :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, thing: Thing) {
+	ui_inspect_part(inspector, stuff, thing, .Transform, Transform)
+	ui_inspect_part(inspector, stuff, thing, .Camera, Camera)
+	ui_inspect_part(inspector, stuff, thing, .Shape, Shape)
+	ui_inspect_part(inspector, stuff, thing, .Light, Light)
+	ui_inspect_part(inspector, stuff, thing, .Animation, Animation)
 }
 
 @(private = "file")

@@ -180,3 +180,61 @@ camera_move_system :: proc(stuff: Stuff) {
 		}
 	}
 }
+
+// Stage:  Input.
+// Reads:  Window, Events, Camera, Transform, Shape.
+// Writes: Ui.
+camera_pick_system :: proc(stuff: Stuff) {
+	ui := ecs.write_stash(stuff, .Ui, Ui)
+	window := get_window(stuff)
+
+	width, height: i32
+	sdl.GetWindowSize(window, &width, &height)
+
+	for event in get_events(stuff) {
+		if event.type != .MOUSE_BUTTON_DOWN do continue
+		if event.button.button != sdl.BUTTON_LEFT do continue
+
+		query := ecs.query_make(stuff, {.Camera, .Transform}, {})
+		for _ in ecs.query_iter(&query) {
+			camera := ecs.get_part(&query, .Camera, Camera)
+			pos := ecs.get_part(&query, .Transform, Transform).pos
+
+			ro, rd := camera_screen_ray(
+				camera,
+				pos,
+				{event.button.x, event.button.y},
+				{f32(width), f32(height)},
+			)
+
+			thing, _ := pick(stuff, ro, rd)
+			ui.selected = thing
+		}
+	}
+}
+
+// The nearest Thing whose bounding sphere the ray hits, nil when it hits none.
+@(private = "file")
+pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
+	best_t := max(f32)
+	query := ecs.query_make(stuff, {.Transform, .Shape}, {})
+
+	for candidate in ecs.query_iter(&query) {
+		center := ecs.get_part(&query, .Transform, Transform).pos
+		radius := shape_bound_radius(ecs.get_part(&query, .Shape, Shape))
+
+		oc := ro - center
+		b := linalg.dot(oc, rd)
+		disc := b * b - linalg.dot(oc, oc) + radius * radius
+		if disc < 0 do continue
+
+		t := -b - math.sqrt(disc)
+		if t > 0 && t < best_t {
+			best_t = t
+			thing = candidate
+		}
+	}
+
+	if thing != {} do hit = ro + rd * best_t
+	return
+}

@@ -38,6 +38,14 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 		{.Window, .Events},
 		{.Camera},
 	)
+	ecs.world_schedule(
+		world,
+		camera_pick_system,
+		"camera_pick",
+		.Input,
+		{.Window, .Events, .Camera, .Transform, .Shape},
+		{.Ui},
+	)
 
 	ecs.world_schedule(
 		world,
