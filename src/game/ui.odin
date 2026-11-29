@@ -117,7 +117,7 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 	else if ecs.has(stuff, thing, .Light) do kind = "Light"
 	else if ecs.has(stuff, thing, .Shape) do kind = "Shape"
 
-	return fmt.ctprintf("%s #%d", kind, thing.idx)
+	return fmt.ctprintf("%s #%d gen %d", kind, thing.idx, thing.gen)
 }
 
 @(private = "file")
@@ -132,7 +132,7 @@ ui_inspect_part :: proc(
 	if part == nil do return
 
 	if imgui.TreeNodeEx(fmt.ctprintf("%v", kind), {.DefaultOpen, .SpanAvailWidth}) {
-		imgui_inspect(inspector, stuff, part)
+		imgui_inspect(inspector, part)
 		imgui.TreePop()
 	}
 }
@@ -140,7 +140,7 @@ ui_inspect_part :: proc(
 // >-------------------------------------------------- Shape Inspector for IMGui
 
 // Draws an editable widget for any value shape can reflect. Colors get a color picker, small
-// float arrays (Vec2..Vec4) a multi-component drag, and Things show whether they are alive.
+// float arrays (Vec2..Vec4) a multi-component drag, and Things are shown read-only.
 // Strings, runes and map keys are read-only, editing them would need allocations.
 //
 // Numbers and vectors take `min:"0" max:"10"` tags, both make a slider and one a clamped drag.
@@ -163,19 +163,13 @@ imgui_inspector_reset :: proc(inspector: ^Imgui_Inspector) {
 	// Nothing to do.
 }
 
-imgui_inspect :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, value: ^$T) -> (changed: bool) {
+imgui_inspect :: proc(inspector: ^Imgui_Inspector, value: ^$T) -> (changed: bool) {
 	n := shape.node_of(value)
-	if s, ok := n.value.(shape.Struct); ok do return inspect_fields(inspector, stuff, s)
-	return imgui_inspect_node(inspector, stuff, n)
+	if s, ok := n.value.(shape.Struct); ok do return inspect_fields(inspector, s)
+	return imgui_inspect_node(inspector, n)
 }
 
-imgui_inspect_node :: proc(
-	inspector: ^Imgui_Inspector,
-	stuff: Stuff,
-	n: shape.Node,
-) -> (
-	changed: bool,
-) {
+imgui_inspect_node :: proc(inspector: ^Imgui_Inspector, n: shape.Node) -> (changed: bool) {
 	label := node_label(n)
 
 	switch n.info.id {
@@ -183,19 +177,20 @@ imgui_inspect_node :: proc(
 		return imgui.ColorEdit3(label, (^[3]f32)(n.data), {.Float})
 	case Thing:
 		thing := (^Thing)(n.data)^
+
 		if thing == {} {
 			imgui.LabelText(label, "nil")
 		} else {
-			state: cstring = ecs.is_alive(stuff, thing) ? "alive" : "dead"
-			imgui.LabelText(label, "#%d gen %d (%s)", i32(thing.idx), i32(thing.gen), state)
+			imgui.LabelText(label, "#%d gen %d", i32(thing.idx), i32(thing.gen))
 		}
+
 		return false
 	}
 
 	switch v in n.value {
 	case shape.Struct:
 		if imgui.TreeNodeEx(label, {.DefaultOpen, .SpanAvailWidth}) {
-			changed = inspect_fields(inspector, stuff, v)
+			changed = inspect_fields(inspector, v)
 			imgui.TreePop()
 		}
 
@@ -205,11 +200,13 @@ imgui_inspect_node :: proc(
 		count := shape.array_length(v)
 		if imgui.TreeNodeEx(fmt.ctprintf("%s (%d)###%s", label, count, label), {.SpanAvailWidth}) {
 			it: shape.Elem_Iterator
+
 			for e in shape.iterate_elems(v, &it) {
 				e := e
 				e.tag = n.tag
-				changed |= imgui_inspect_node(inspector, stuff, e)
+				changed |= imgui_inspect_node(inspector, e)
 			}
+
 			imgui.TreePop()
 		}
 
@@ -217,27 +214,30 @@ imgui_inspect_node :: proc(
 		count := shape.map_length(v)
 		if imgui.TreeNodeEx(fmt.ctprintf("%s (%d)###%s", label, count, label), {.SpanAvailWidth}) {
 			it := 0
+
 			for key, value in shape.iterate_map(v, &it) {
 				value := value
 				value.name = key_text(key)
 
 				imgui.PushIDInt(i32(key.index))
-				changed |= imgui_inspect_node(inspector, stuff, value)
+				changed |= imgui_inspect_node(inspector, value)
 				imgui.PopID()
 			}
+
 			imgui.TreePop()
 		}
 
 	case shape.Bit_Set:
 		if imgui.TreeNodeEx(label, {.SpanAvailWidth}) {
 			for i in 0 ..< shape.length(v) {
-				changed |= imgui_inspect_node(inspector, stuff, shape.member(v, i))
+				changed |= imgui_inspect_node(inspector, shape.member(v, i))
 			}
+
 			imgui.TreePop()
 		}
 
 	case shape.Union:
-		changed = inspect_union(inspector, stuff, label, v)
+		changed = inspect_union(inspector, label, v)
 
 	case shape.String:
 		imgui.LabelText(label, "%s", fmt.ctprintf("%s", shape.get_string(v)))
@@ -272,16 +272,10 @@ imgui_inspect_node :: proc(
 // >------------------------------------------------------------------ Internals
 
 @(private = "file")
-inspect_fields :: proc(
-	inspector: ^Imgui_Inspector,
-	stuff: Stuff,
-	s: shape.Struct,
-) -> (
-	changed: bool,
-) {
+inspect_fields :: proc(inspector: ^Imgui_Inspector, s: shape.Struct) -> (changed: bool) {
 	it := 0
 	for f in shape.iterate_fields(s, &it) {
-		changed |= imgui_inspect_node(inspector, stuff, f)
+		changed |= imgui_inspect_node(inspector, f)
 	}
 	return
 }
@@ -422,7 +416,6 @@ inspect_enum :: proc(label: cstring, v: shape.Enum) -> (changed: bool) {
 @(private = "file")
 inspect_union :: proc(
 	inspector: ^Imgui_Inspector,
-	stuff: Stuff,
 	label: cstring,
 	u: shape.Union,
 ) -> (
@@ -454,9 +447,9 @@ inspect_union :: proc(
 	imgui.Indent()
 
 	if s, ok := payload.value.(shape.Struct); ok {
-		changed |= inspect_fields(inspector, stuff, s)
+		changed |= inspect_fields(inspector, s)
 	} else {
-		changed |= imgui_inspect_node(inspector, stuff, payload)
+		changed |= imgui_inspect_node(inspector, payload)
 	}
 
 	imgui.Unindent()
