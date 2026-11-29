@@ -149,9 +149,11 @@ camera_look_system :: proc(stuff: Stuff) {
 }
 
 // Stage:  Update.
-// Reads:  Time, Camera.
+// Reads:  Time, Camera, Ui.
 // Writes: Transform.
 camera_move_system :: proc(stuff: Stuff) {
+	if get_ui(stuff).wants_keyboard do return
+
 	dt := get_time(stuff).dt
 	keys := sdl.GetKeyboardState(nil)
 

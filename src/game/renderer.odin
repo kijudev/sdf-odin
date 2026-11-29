@@ -1,6 +1,8 @@
 package game
 
 import "../../libs/ecs"
+import imgui "../../libs/imgui"
+import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
 import "core:log"
 import "core:math/linalg"
 import sdl "vendor:sdl3"
@@ -64,10 +66,15 @@ renderer_init :: proc(r: ^Renderer, window: ^sdl.Window) {
 
 	shader_watch_changed(&r.watch)
 	renderer_reload_pipeline(r)
+
+	ui_init(r.device, window)
 }
 
 renderer_destroy :: proc(r: ^Renderer) {
 	if r.device == nil do return
+	_ = sdl.WaitForGPUIdle(r.device)
+	ui_destroy()
+
 	if r.pipeline != nil do sdl.ReleaseGPUGraphicsPipeline(r.device, r.pipeline)
 
 	sdl.ReleaseWindowFromGPUDevice(r.device, r.window)
@@ -152,6 +159,10 @@ renderer_draw :: proc(
 
 		sdl.PushGPUFragmentUniformData(cmd, 0, &uniforms, size_of(uniforms))
 
+		// Uploads ImGui buffers with a copy pass, so it can't happen inside the render pass.
+		draw_data := imgui.GetDrawData()
+		imgui_gpu.PrepareDrawData(draw_data, cmd)
+
 		target := sdl.GPUColorTargetInfo {
 			texture     = swapchain,
 			clear_color = {0.1, 0.0, 0.1, 1.0},
@@ -164,6 +175,8 @@ renderer_draw :: proc(
 			sdl.BindGPUGraphicsPipeline(pass, r.pipeline)
 			sdl.DrawGPUPrimitives(pass, 3, 1, 0, 0) // fullscreen triangle
 		}
+
+		imgui_gpu.RenderDrawData(draw_data, cmd, pass)
 
 		sdl.EndGPURenderPass(pass)
 	}
@@ -188,8 +201,11 @@ shader_reload_system :: proc(stuff: Stuff) {
 // Draws from the first camera, nothing if there is none.
 // Stage:  Render.
 // Reads:  Time, Camera, Transform, Shape, Light.
-// Writes: Renderer.
+// Writes: Renderer, Ui.
 render_system :: proc(stuff: Stuff) {
+	_ = ecs.write_stash(stuff, .Ui, Ui)
+	imgui.Render()
+
 	camera_query := ecs.query_make(stuff, {.Camera, .Transform}, {})
 	if _, ok := ecs.query_iter(&camera_query); !ok do return
 

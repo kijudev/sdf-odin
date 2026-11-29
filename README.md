@@ -1,37 +1,45 @@
 # sdf-odin
 
-A real-time signed distance field renderer written in [Odin](https://odin-lang.org), on top of the SDL3 GPU API and [Slang](https://shader-slang.org) shaders.
+A real-time signed distance field renderer written in [Odin](https://odin-lang.org), using the SDL3 GPU API and [Slang](https://shader-slang.org) shaders.
 
 ![Blended SDF shapes lit by colored point lights](ss.png)
 
-Every shape in the scene is a distance function, ray marched per pixel in a single fullscreen pass. Shapes that come close melt into each other with a smooth union, and their colors blend along with them.
+Every shape is a distance function, ray marched per pixel in one fullscreen pass. Shapes that come close melt into each other, colors included.
 
 ## Features
 
-- **Primitives:** sphere, box, torus, capsule and cylinder.
-- **Smooth blending:** a cubic smooth-min joins nearby shapes into one surface.
-- **Lighting:** one directional light plus colored point lights, with shadows cast by marching a ray toward each light.
-- **Fast marching:** each shape has a bounding sphere, so far shapes are skipped. Rays are clipped to a box around the whole scene, and the ground plane is hit analytically.
-- **Shader hot reload:** edit `shaders/sdf.slang` while the app runs and the pipeline is recompiled.
-- **ECS:** the scene is made of things with parts (`Transform`, `Shape`, `Light`, `Camera`, `Animation`), updated by systems that run in stages. See [`libs/ecs`](libs/ecs/README.md).
+- **Shapes:** sphere, box, torus, capsule and cylinder, joined with a smooth union.
+- **Terrain:** fBm value noise heightfield with grass, rock and snow.
+- **Lighting:** a sun and colored point lights with soft shadows, sky ambient and fog.
+- **Hot reload:** edit `shaders/sdf.slang` while the app runs.
+- **UI:** Dear ImGui window to tweak the lights.
 
 ## Running
 
-The dev shell provides Odin, Slang, SDL3 and `just`:
+The dev shell provides Odin, Slang, SDL3, clang and `just`:
 
 ```sh
 nix develop
+just imgui  # once, builds the Dear ImGui static library
 just run
 ```
 
-`just build` only builds, to `build/sdf`. Shaders are compiled to `build/shaders` at startup.
+## Libraries
 
-## Controls
+- [`libs/ecs`](libs/ecs/README.md) - an ECS library of my own making - https://github.com/kijudev/ecs-odin.
+- [`libs/shape`](libs/shape) - a serialization library of my own making - https://github.com/kijudev/shape-odin.
+- [`libs/imgui`](libs/imgui) - [odin-imgui](https://gitlab.com/L-4/odin-imgui) bindings for [Dear ImGui](https://github.com/ocornut/imgui), generated with [dear_bindings](https://github.com/dearimgui/dear_bindings).
+- [SDL3](https://github.com/libsdl-org/SDL) - windowing, input and the [GPU API](https://wiki.libsdl.org/SDL3/CategoryGPU), through Odin's `vendor:sdl3`.
+- [Slang](https://shader-slang.org) - shader language, compiled to SPIR-V at runtime.
 
-| Input                 | Action         |
-| --------------------- | -------------- |
-| Hold right mouse      | Look around    |
-| `W` `A` `S` `D`       | Move           |
-| `Space` / `Left Ctrl` | Move up / down |
-| `Left Shift`          | Move faster    |
-| `Esc`                 | Quit           |
+## Sources
+
+- Mike Turitzin - [I'm making a game engine based on dynamic signed distance fields (SDFs)](https://www.youtube.com/watch?v=il-TXbn5iMA).
+- Sebastian Lague - [Coding Adventure: Ray Marching](https://www.youtube.com/watch?v=Cp5WWtMoeKg).
+- John C. Hart - [Sphere Tracing](https://graphics.stanford.edu/courses/cs348b-20-spring-content/uploads/hart.pdf) (1996). The paper behind ray marching distance fields.
+- Ken Perlin - [An Image Synthesizer](https://doi.org/10.1145/325165.325247) (SIGGRAPH 1985). Where procedural noise started.
+- Inigo Quilez - [Rendering Worlds with Two Triangles](https://iquilezles.org/articles/nvscene2008/rwwtt.pdf) (NVScene 2008). The fullscreen-pass approach used here.
+- Inigo Quilez - articles on [distance functions](https://iquilezles.org/articles/distfunctions/), [smooth minimum](https://iquilezles.org/articles/smin/), [soft shadows](https://iquilezles.org/articles/rmshadows/), [normals](https://iquilezles.org/articles/normalsSDF/), [fBm](https://iquilezles.org/articles/fbm/), [terrain marching](https://iquilezles.org/articles/terrainmarching/) and [fog](https://iquilezles.org/articles/fog/).
+- Jamie Wong - [Ray Marching and Signed Distance Functions](https://jamie-wong.com/2016/07/15/ray-marching-signed-distance-functions/). A gentle introduction.
+- Mercury - [hg_sdf](https://mercury.sexy/hg_sdf/), a demoscene SDF library.
+- Patricio Gonzalez Vivo and Jen Lowe - [The Book of Shaders: Fractal Brownian Motion](https://thebookofshaders.com/13/).

@@ -29,6 +29,8 @@
               odin
               ols
               just
+              clang
+              python3
               shader-slang
               sdl3
               vulkan-tools

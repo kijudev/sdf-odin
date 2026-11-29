@@ -186,16 +186,16 @@ float scene_distance(float3 p) {
 static const float GROUND_HEIGHT  = 0.0;
 
 // Height of the tallest possible hill above `GROUND_HEIGHT`.
-static const float TERRAIN_HEIGHT = 16.0;
+static const float TERRAIN_HEIGHT = 2.0;
 
 // How many noise cells fit in one world unit. Smaller = wider hills.
 static const float TERRAIN_SCALE  = 0.05;
 
 // Each octave's amplitude is multiplied by this. Higher = rougher terrain.
-static const float TERRAIN_GAIN   = 0.52;
+static const float TERRAIN_GAIN   = 0.55;
 
 // Marching only needs the big shapes, normals need the small bumps too.
-static const int   OCTAVES_MARCH  = 10;
+static const int   OCTAVES_MARCH  = 4;
 static const int   OCTAVES_NORMAL = 10;
 
 // The terrain is flat inside this radius around the origin, so the shapes have
@@ -206,10 +206,10 @@ static const float CLEARING_FALLOFF = 6.0;
 // fBm never goes above 1, so the terrain never goes above this.
 static const float TERRAIN_MAX = GROUND_HEIGHT + TERRAIN_HEIGHT;
 
-static const float3 TERRAIN_GRASS = float3(0.1, 0.4, 0.1);
+static const float3 TERRAIN_GRASS = float3(0.4, 0.4, 0.4);
 static const float3 TERRAIN_ROCK  = float3(0.2, 0.17, 0.14);
 static const float3 TERRAIN_SNOW  = float3(0.9, 0.92, 0.98);
-static const float  SNOW_HEIGHT   = -1.0;
+static const float  SNOW_HEIGHT   = 1.0;
 
 // Takes in integer grid coordinates.
 // Returns a random value in [0, 1], always the same for the same coordinates.

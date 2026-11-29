@@ -15,6 +15,7 @@ Kind :: enum {
 	Time,
 	Events,
 	Renderer,
+	Ui,
 }
 
 Stage :: enum {
