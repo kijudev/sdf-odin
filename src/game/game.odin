@@ -20,10 +20,13 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.register_stash(world, .Renderer, Renderer, proc(stash: rawptr) {
 		renderer_destroy((^Renderer)(stash))
 	})
-	ecs.register_stash(world, .Ui, Ui)
+	ecs.register_stash(world, .Ui, Ui, proc(stash: rawptr) {
+		imgui_inspector_destroy(&(^Ui)(stash).inspector)
+	})
 
 	ecs.write_stash(world, .Window, Window).handle = window
 	renderer_init(ecs.write_stash(world, .Renderer, Renderer), window)
+	imgui_inspector_init(&ecs.write_stash(world, .Ui, Ui).inspector)
 
 	ecs.world_schedule(world, time_system, "time", .Input, {}, {.Time})
 	ecs.world_schedule(world, ui_begin_system, "ui_begin", .Input, {}, {.Ui, .Events})
@@ -44,7 +47,14 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 		{.Time, .Camera, .Ui},
 		{.Transform},
 	)
-	ecs.world_schedule(world, ui_system, "ui", .Update, {}, {.Ui, .Light})
+	ecs.world_schedule(
+		world,
+		ui_system,
+		"ui",
+		.Update,
+		{},
+		{.Ui, .Transform, .Camera, .Shape, .Light, .Animation},
+	)
 	ecs.world_schedule(
 		world,
 		animation_system,

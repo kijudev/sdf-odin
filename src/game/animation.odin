@@ -15,18 +15,18 @@ Motion :: union {
 }
 
 Bounce :: struct {
-	height: f32,
-	speed:  f32,
+	height: f32 `min:"0"`,
+	speed:  f32 `min:"0"`,
 }
 
 Slide :: struct {
 	offset: Vec3,
-	speed:  f32,
+	speed:  f32 `min:"0"`,
 }
 
 Orbit :: struct {
-	radius: f32,
-	speed:  f32,
+	radius: f32 `min:"0"`,
+	speed:  f32 `min:"0"`,
 }
 
 animation_add :: proc(stuff: Stuff, thing: Thing, motion: Motion) {

@@ -13,7 +13,7 @@ Shape_Kind :: enum u32 {
 
 Shape :: struct {
 	kind:   Shape_Kind,
-	params: Vec4,
+	params: Vec4 `min:"0"`,
 	color:  Color,
 }
 

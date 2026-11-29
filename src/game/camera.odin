@@ -15,11 +15,11 @@ CAMERA_MAX_PITCH :: 1.55
 
 Camera :: struct {
 	yaw:          f32,
-	pitch:        f32,
-	focal_length: f32,
-	move_speed:   f32,
-	fast_mult:    f32,
-	sensitivity:  f32,
+	pitch:        f32 `min:"-1.55" max:"1.55"`,
+	focal_length: f32 `min:"0.1" max:"5"`,
+	move_speed:   f32 `min:"0"`,
+	fast_mult:    f32 `min:"1"`,
+	sensitivity:  f32 `min:"0" max:"0.02"`,
 	looking:      bool,
 }
 

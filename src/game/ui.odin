@@ -4,6 +4,11 @@ import "../../libs/ecs"
 import imgui "../../libs/imgui"
 import imgui_sdl "../../libs/imgui/imgui_impl_sdl3"
 import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
+import "../../libs/shape"
+import "core:fmt"
+import "core:reflect"
+import "core:strconv"
+import "core:unicode/utf8"
 import sdl "vendor:sdl3"
 
 // >------------------------------------------------------------------- Ui Stash
@@ -12,6 +17,7 @@ import sdl "vendor:sdl3"
 Ui :: struct {
 	show_demo:      bool,
 	wants_keyboard: bool,
+	inspector:      Imgui_Inspector,
 }
 
 get_ui :: proc(stuff: Stuff) -> Ui {
@@ -76,7 +82,7 @@ ui_begin_system :: proc(stuff: Stuff) {
 
 // Stage:  Update.
 // Reads:  -.
-// Writes: Ui, Light.
+// Writes: Ui, Transform, Camera, Shape, Light, Animation.
 ui_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 
@@ -86,20 +92,398 @@ ui_system :: proc(stuff: Stuff) {
 		imgui.Text("%.1f fps (%.2f ms)", f64(io.Framerate), f64(1000 / io.Framerate))
 		imgui.Checkbox("Demo window", &ui.show_demo)
 
-		imgui.SeparatorText("Lights")
-		query := ecs.query_make(stuff, {.Light}, {})
-		id: i32
-		for _ in ecs.query_iter(&query) {
-			light := ecs.write_part(&query, .Light, Light)
+		imgui.SeparatorText("Things")
+		query := ecs.query_make(stuff, {.Transform}, {})
+		for thing in ecs.query_iter(&query) {
+			if !imgui.TreeNodeEx(thing_label(stuff, thing), {.SpanAvailWidth}) do continue
 
-			imgui.PushIDInt(id)
-			imgui.ColorEdit3(light.kind == .Directional ? "Sun" : "Point", &light.color)
-			imgui.SliderFloat("Intensity", &light.intensity, 0, 10)
-			imgui.PopID()
-			id += 1
+			ui_inspect_part(&ui.inspector, stuff, thing, .Transform, Transform)
+			ui_inspect_part(&ui.inspector, stuff, thing, .Camera, Camera)
+			ui_inspect_part(&ui.inspector, stuff, thing, .Shape, Shape)
+			ui_inspect_part(&ui.inspector, stuff, thing, .Light, Light)
+			ui_inspect_part(&ui.inspector, stuff, thing, .Animation, Animation)
+			imgui.TreePop()
 		}
 	}
 	imgui.End()
 
 	if ui.show_demo do imgui.ShowDemoWindow(&ui.show_demo)
+}
+
+@(private = "file")
+thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
+	kind := "Thing"
+	if ecs.has(stuff, thing, .Camera) do kind = "Camera"
+	else if ecs.has(stuff, thing, .Light) do kind = "Light"
+	else if ecs.has(stuff, thing, .Shape) do kind = "Shape"
+
+	return fmt.ctprintf("%s #%d", kind, thing.idx)
+}
+
+@(private = "file")
+ui_inspect_part :: proc(
+	inspector: ^Imgui_Inspector,
+	stuff: Stuff,
+	thing: Thing,
+	kind: Kind,
+	$T: typeid,
+) {
+	part := ecs.write_part(stuff, thing, kind, T)
+	if part == nil do return
+
+	if imgui.TreeNodeEx(fmt.ctprintf("%v", kind), {.DefaultOpen, .SpanAvailWidth}) {
+		imgui_inspect(inspector, stuff, part)
+		imgui.TreePop()
+	}
+}
+
+// >-------------------------------------------------- Shape Inspector for IMGui
+
+// Draws an editable widget for any value shape can reflect. Colors get a color picker, small
+// float arrays (Vec2..Vec4) a multi-component drag, and Things show whether they are alive.
+// Strings, runes and map keys are read-only, editing them would need allocations.
+//
+// Numbers and vectors take `min:"0" max:"10"` tags, both make a slider and one a clamped drag.
+// An array's tags apply to its elements.
+Imgui_Inspector :: struct {
+	float_speed: f32,
+	int_speed:   f32,
+}
+
+imgui_inspector_init :: proc(inspector: ^Imgui_Inspector) {
+	inspector.float_speed = 0.01
+	inspector.int_speed = 0.2
+}
+
+imgui_inspector_destroy :: proc(inspector: ^Imgui_Inspector) {
+	// Nothing to do.
+}
+
+imgui_inspector_reset :: proc(inspector: ^Imgui_Inspector) {
+	// Nothing to do.
+}
+
+imgui_inspect :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, value: ^$T) -> (changed: bool) {
+	n := shape.node_of(value)
+	if s, ok := n.value.(shape.Struct); ok do return inspect_fields(inspector, stuff, s)
+	return imgui_inspect_node(inspector, stuff, n)
+}
+
+imgui_inspect_node :: proc(
+	inspector: ^Imgui_Inspector,
+	stuff: Stuff,
+	n: shape.Node,
+) -> (
+	changed: bool,
+) {
+	label := node_label(n)
+
+	switch n.info.id {
+	case Color:
+		return imgui.ColorEdit3(label, (^[3]f32)(n.data), {.Float})
+	case Thing:
+		thing := (^Thing)(n.data)^
+		if thing == {} {
+			imgui.LabelText(label, "nil")
+		} else {
+			state: cstring = ecs.is_alive(stuff, thing) ? "alive" : "dead"
+			imgui.LabelText(label, "#%d gen %d (%s)", i32(thing.idx), i32(thing.gen), state)
+		}
+		return false
+	}
+
+	switch v in n.value {
+	case shape.Struct:
+		if imgui.TreeNodeEx(label, {.DefaultOpen, .SpanAvailWidth}) {
+			changed = inspect_fields(inspector, stuff, v)
+			imgui.TreePop()
+		}
+
+	case shape.Array:
+		if a, ok := float_vector(v); ok do return inspect_vector(inspector, label, a, n.tag)
+
+		count := shape.array_length(v)
+		if imgui.TreeNodeEx(fmt.ctprintf("%s (%d)###%s", label, count, label), {.SpanAvailWidth}) {
+			it: shape.Elem_Iterator
+			for e in shape.iterate_elems(v, &it) {
+				e := e
+				e.tag = n.tag
+				changed |= imgui_inspect_node(inspector, stuff, e)
+			}
+			imgui.TreePop()
+		}
+
+	case shape.Map:
+		count := shape.map_length(v)
+		if imgui.TreeNodeEx(fmt.ctprintf("%s (%d)###%s", label, count, label), {.SpanAvailWidth}) {
+			it := 0
+			for key, value in shape.iterate_map(v, &it) {
+				value := value
+				value.name = key_text(key)
+
+				imgui.PushIDInt(i32(key.index))
+				changed |= imgui_inspect_node(inspector, stuff, value)
+				imgui.PopID()
+			}
+			imgui.TreePop()
+		}
+
+	case shape.Bit_Set:
+		if imgui.TreeNodeEx(label, {.SpanAvailWidth}) {
+			for i in 0 ..< shape.length(v) {
+				changed |= imgui_inspect_node(inspector, stuff, shape.member(v, i))
+			}
+			imgui.TreePop()
+		}
+
+	case shape.Union:
+		changed = inspect_union(inspector, stuff, label, v)
+
+	case shape.String:
+		imgui.LabelText(label, "%s", fmt.ctprintf("%s", shape.get_string(v)))
+
+	case shape.Int:
+		changed = inspect_int(inspector, label, v, n.tag)
+
+	case shape.Float:
+		changed = inspect_float(inspector, label, v, n.tag)
+
+	case shape.Bool:
+		b := shape.get_bool(v)
+		if imgui.Checkbox(label, &b) {
+			shape.set_bool(v, b)
+			changed = true
+		}
+
+	case shape.Rune:
+		bytes, length := utf8.encode_rune(shape.get_rune(v))
+		imgui.LabelText(label, "'%s'", fmt.ctprintf("%s", string(bytes[:length])))
+
+	case shape.Enum:
+		changed = inspect_enum(label, v)
+
+	case:
+		imgui.LabelText(label, "unsupported")
+	}
+
+	return
+}
+
+// >------------------------------------------------------------------ Internals
+
+@(private = "file")
+inspect_fields :: proc(
+	inspector: ^Imgui_Inspector,
+	stuff: Stuff,
+	s: shape.Struct,
+) -> (
+	changed: bool,
+) {
+	it := 0
+	for f in shape.iterate_fields(s, &it) {
+		changed |= imgui_inspect_node(inspector, stuff, f)
+	}
+	return
+}
+
+// A fixed array of 2 to 4 f32, so Vec2, Vec3 and Vec4.
+@(private = "file")
+float_vector :: proc(a: shape.Array) -> (shape.Array, bool) {
+	ok := a.layout == .Fixed && a.count >= 2 && a.count <= 4 && a.elem.id == f32
+	return a, ok
+}
+
+@(private = "file")
+inspect_vector :: proc(
+	inspector: ^Imgui_Inspector,
+	label: cstring,
+	a: shape.Array,
+	tag: reflect.Struct_Tag,
+) -> bool {
+	lo, hi, bounded := tag_range(tag, f64(min(f32)), f64(max(f32)))
+	lo32, hi32 := f32(lo), f32(hi)
+
+	return edit_scalars(
+		inspector.float_speed,
+		label,
+		.Float,
+		a.data,
+		i32(a.count),
+		&lo32,
+		&hi32,
+		bounded,
+	)
+}
+
+@(private = "file")
+inspect_float :: proc(
+	inspector: ^Imgui_Inspector,
+	label: cstring,
+	v: shape.Float,
+	tag: reflect.Struct_Tag,
+) -> bool {
+	limit := v.size == 8 ? max(f64) : f64(max(f32))
+	lo, hi, bounded := tag_range(tag, -limit, limit)
+
+	value := shape.get_float(v)
+	if !edit_scalars(inspector.float_speed, label, .Double, &value, 1, &lo, &hi, bounded) do return false
+
+	shape.set_float(v, value)
+	return true
+}
+
+// Edited as an i64, so a u64 past max(i64) can't be reached.
+@(private = "file")
+inspect_int :: proc(
+	inspector: ^Imgui_Inspector,
+	label: cstring,
+	v: shape.Int,
+	tag: reflect.Struct_Tag,
+) -> bool {
+	bits := v.bits.size != 0 ? u32(v.bits.size) : u32(v.size) * 8
+	type_lo, type_hi := i64(0), max(i64)
+
+	if v.signed do type_lo, type_hi = min(i64) >> (64 - bits), max(i64) >> (64 - bits)
+	else if bits < 64 do type_hi = i64(1 << bits) - 1
+
+	tag_lo, tag_hi, bounded := tag_range(tag, f64(type_lo), f64(type_hi))
+	lo, hi := clamp_to(tag_lo, type_lo, type_hi), clamp_to(tag_hi, type_lo, type_hi)
+
+	value := i64(clamp(shape.get_int(v), i128(type_lo), i128(type_hi)))
+	if !edit_scalars(inspector.int_speed, label, .S64, &value, 1, &lo, &hi, bounded) do return false
+
+	return shape.set_int(v, i128(value))
+}
+
+// `lo` and `hi` point at values of `type`, a slider when bounded, otherwise a clamped drag.
+@(private = "file")
+edit_scalars :: proc(
+	speed: f32,
+	label: cstring,
+	type: imgui.DataType,
+	data: rawptr,
+	count: i32,
+	lo, hi: rawptr,
+	bounded: bool,
+) -> bool {
+	flags := imgui.SliderFlags{.ClampOnInput}
+
+	if count > 1 do flags += {.ColorMarkers}
+	if bounded do return imgui.SliderScalarN(label, type, data, count, lo, hi, nil, flags)
+
+	return imgui.DragScalarN(label, type, data, count, speed, lo, hi, nil, flags)
+}
+
+// Converting a float past the integer's range is undefined, so it is clamped first.
+@(private = "file")
+clamp_to :: proc(f: f64, lo, hi: $T) -> T {
+	if f <= f64(lo) do return lo
+	if f >= f64(hi) do return hi
+	return T(f)
+}
+
+// The `min` and `max` tags, `lo` and `hi` when missing or not a number. Bounded when both parse.
+@(private = "file")
+tag_range :: proc(tag: reflect.Struct_Tag, lo, hi: f64) -> (f64, f64, bool) {
+	tag_lo, has_lo := tag_float(tag, "min")
+	tag_hi, has_hi := tag_float(tag, "max")
+	return has_lo ? tag_lo : lo, has_hi ? tag_hi : hi, has_lo && has_hi
+}
+
+@(private = "file")
+tag_float :: proc(tag: reflect.Struct_Tag, key: string) -> (value: f64, ok: bool) {
+	s := reflect.struct_tag_lookup(tag, key) or_return
+	return strconv.parse_f64(s)
+}
+
+@(private = "file")
+inspect_enum :: proc(label: cstring, v: shape.Enum) -> (changed: bool) {
+	current := shape.get_enum(v)
+	name, named := shape.enum_name(v, current)
+	preview := named ? fmt.ctprintf("%s", name) : fmt.ctprintf("%d", current)
+
+	if !imgui.BeginCombo(label, preview) do return false
+
+	for member, i in v.info.names {
+		value := i128(v.info.values[i])
+		selected := value == current
+
+		if imgui.Selectable(fmt.ctprintf("%s", member), selected) && !selected {
+			changed = shape.set_enum(v, value)
+		}
+		if selected do imgui.SetItemDefaultFocus()
+	}
+
+	imgui.EndCombo()
+	return
+}
+
+// A combo to pick the variant, then the payload's fields below it.
+@(private = "file")
+inspect_union :: proc(
+	inspector: ^Imgui_Inspector,
+	stuff: Stuff,
+	label: cstring,
+	u: shape.Union,
+) -> (
+	changed: bool,
+) {
+	buffer: [128]byte
+	index, payload := shape.variant(u)
+	preview := index < 0 ? "nil" : fmt.ctprintf("%s", shape.variant_name(u, index, buffer[:]))
+
+	if imgui.BeginCombo(label, preview) {
+		if !u.no_nil && imgui.Selectable("nil", index < 0) && index >= 0 {
+			_, changed = shape.set_variant(u, -1)
+		}
+
+		for i in 0 ..< len(u.variants) {
+			name := fmt.ctprintf("%s", shape.variant_name(u, i, buffer[:]))
+			if imgui.Selectable(name, i == index) && i != index {
+				_, changed = shape.set_variant(u, i)
+			}
+		}
+
+		imgui.EndCombo()
+	}
+
+	if changed do index, payload = shape.variant(u)
+	if index < 0 do return
+
+	imgui.PushID(label)
+	imgui.Indent()
+
+	if s, ok := payload.value.(shape.Struct); ok {
+		changed |= inspect_fields(inspector, stuff, s)
+	} else {
+		changed |= imgui_inspect_node(inspector, stuff, payload)
+	}
+
+	imgui.Unindent()
+	imgui.PopID()
+	return
+}
+
+// Fields go by their name, elements by their index.
+@(private = "file")
+node_label :: proc(n: shape.Node) -> cstring {
+	if n.name != "" do return fmt.ctprintf("%s", n.name)
+	if n.index >= 0 do return fmt.ctprintf("[%d]", n.index)
+	return "##value"
+}
+
+@(private = "file")
+key_text :: proc(key: shape.Node) -> string {
+	#partial switch v in key.value {
+	case shape.String:
+		return fmt.tprintf("%q", shape.get_string(v))
+	case shape.Int:
+		return fmt.tprintf("%d", shape.get_int(v))
+	case shape.Enum:
+		value := shape.get_enum(v)
+		if name, ok := shape.enum_name(v, value); ok do return name
+		return fmt.tprintf("%d", value)
+	}
+
+	return fmt.tprintf("#%d", key.index)
 }

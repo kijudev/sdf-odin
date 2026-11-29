@@ -11,7 +11,7 @@ Light :: struct {
 	kind:      Light_Kind,
 	dir:       Vec3,
 	color:     Color,
-	intensity: f32,
+	intensity: f32 `min:"0" max:"10"`,
 }
 
 light_spawn :: proc(stuff: Stuff, pos: Vec3, light: Light) -> Thing {
