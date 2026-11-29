@@ -195,8 +195,8 @@ static const float TERRAIN_SCALE  = 0.05;
 static const float TERRAIN_GAIN   = 0.55;
 
 // Marching only needs the big shapes, normals need the small bumps too.
-static const int   OCTAVES_MARCH  = 4;
-static const int   OCTAVES_NORMAL = 10;
+static const int   OCTAVES_MARCH  = 2;
+static const int   OCTAVES_NORMAL = 6;
 
 // The terrain is flat inside this radius around the origin, so the shapes have
 // somewhere to stand, and it rises to full height over `CLEARING_FALLOFF`.

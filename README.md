@@ -2,7 +2,7 @@
 
 A real-time signed distance field renderer written in [Odin](https://odin-lang.org), using the SDL3 GPU API and [Slang](https://shader-slang.org) shaders.
 
-![Blended SDF shapes lit by colored point lights](ss.png)
+![Blended SDF shapes lit by colored point lights](./assets/screenshots/balls-and-moutains.png)
 
 Every shape is a distance function, ray marched per pixel in one fullscreen pass. Shapes that come close melt into each other, colors included.
 
@@ -31,6 +31,7 @@ just run
 - [`libs/imgui`](libs/imgui) - [odin-imgui](https://gitlab.com/L-4/odin-imgui) bindings for [Dear ImGui](https://github.com/ocornut/imgui), generated with [dear_bindings](https://github.com/dearimgui/dear_bindings).
 - [SDL3](https://github.com/libsdl-org/SDL) - windowing, input and the [GPU API](https://wiki.libsdl.org/SDL3/CategoryGPU), through Odin's `vendor:sdl3`.
 - [Slang](https://shader-slang.org) - shader language, compiled to SPIR-V at runtime.
+- [DM Mono](https://github.com/googlefonts/dm-mono) - the UI font, under the [SIL Open Font License](assets/fonts/OFL.txt).
 
 ## Sources
 

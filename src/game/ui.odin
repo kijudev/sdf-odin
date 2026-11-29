@@ -13,7 +13,6 @@ import sdl "vendor:sdl3"
 
 // >------------------------------------------------------------------- Ui Stash
 
-// ImGui itself is global state, so every ui system writes this stash to stay in order.
 Ui :: struct {
 	show_demo:      bool,
 	wants_keyboard: bool,
@@ -27,7 +26,9 @@ get_ui :: proc(stuff: Stuff) -> Ui {
 ui_init :: proc(device: ^sdl.GPUDevice, window: ^sdl.Window) {
 	imgui.CHECKVERSION()
 	imgui.CreateContext()
-	imgui.StyleColorsDark()
+
+	scale := sdl.GetDisplayContentScale(sdl.GetDisplayForWindow(window))
+	ui_style(scale > 0 ? scale : 1)
 
 	imgui_sdl.InitForSDLGPU(window)
 	init_info := imgui_gpu.InitInfo {
@@ -43,6 +44,140 @@ ui_destroy :: proc() {
 	imgui_gpu.Shutdown()
 	imgui_sdl.Shutdown()
 	imgui.DestroyContext()
+}
+
+// >---------------------------------------------------------------------- Style
+
+UI_FONT :: #load("../../assets/fonts/DMMono-Medium.ttf")
+UI_FONT_SIZE :: 15
+
+UI_BG :: 0x161616
+UI_RAISED :: 0x242424
+UI_HOVER :: 0x323232
+UI_BORDER :: 0x484848
+UI_TEXT :: 0xE4E4E4
+UI_GREY :: 0x888888
+UI_ACTIVE :: 0x404040
+UI_ACCENT :: 0xB4B4B4
+
+ui_style :: proc(scale: f32) {
+	font := imgui.MemAlloc(len(UI_FONT))
+	copy(([^]byte)(font)[:len(UI_FONT)], UI_FONT)
+
+	imgui.FontAtlas_AddFontFromMemoryTTF(
+		imgui.GetIO().Fonts,
+		font,
+		i32(len(UI_FONT)),
+		UI_FONT_SIZE,
+	)
+
+	imgui.StyleColorsDark()
+	style := imgui.GetStyle()
+
+	style.FontSizeBase = UI_FONT_SIZE
+	style.WindowPadding = {12, 12}
+	style.FramePadding = {8, 4}
+	style.ItemSpacing = {8, 4}
+	style.ItemInnerSpacing = {8, 4}
+	style.IndentSpacing = 24
+	style.ScrollbarSize = 12
+	style.GrabMinSize = 12
+	style.WindowTitleAlign = {0, 0.5}
+
+	style.WindowRounding = 0
+	style.ChildRounding = 0
+	style.PopupRounding = 0
+	style.FrameRounding = 0
+	style.ScrollbarRounding = 0
+	style.GrabRounding = 0
+	style.TabRounding = 0
+	style.TreeLinesRounding = 0
+
+	style.WindowBorderSize = 2
+	style.PopupBorderSize = 2
+	style.ChildBorderSize = 1
+	style.FrameBorderSize = 1
+	style.TabBorderSize = 1
+	style.SeparatorTextBorderSize = 2
+	style.TreeLinesFlags = {.DrawLinesFull}
+	style.TreeLinesSize = 1
+
+	imgui.Style_ScaleAllSizes(style, scale)
+	style.FontScaleDpi = scale
+
+	ui_color(style, .Text, rgb(UI_TEXT))
+	ui_color(style, .TextDisabled, rgb(UI_GREY))
+	ui_color(style, .WindowBg, rgb(UI_BG))
+	ui_color(style, .ChildBg, {0, 0, 0, 0})
+	ui_color(style, .PopupBg, rgb(UI_BG))
+	ui_color(style, .Border, rgb(UI_BORDER))
+	ui_color(style, .BorderShadow, {0, 0, 0, 0})
+
+	ui_color(style, .FrameBg, rgb(UI_RAISED))
+	ui_color(style, .FrameBgHovered, rgb(UI_HOVER))
+	ui_color(style, .FrameBgActive, rgb(UI_HOVER))
+
+	ui_color(style, .TitleBg, rgb(UI_RAISED))
+	ui_color(style, .TitleBgActive, rgb(UI_ACTIVE))
+	ui_color(style, .TitleBgCollapsed, rgb(UI_RAISED))
+	ui_color(style, .MenuBarBg, rgb(UI_RAISED))
+
+	ui_color(style, .ScrollbarBg, rgb(UI_BG))
+	ui_color(style, .ScrollbarGrab, rgb(UI_BORDER))
+	ui_color(style, .ScrollbarGrabHovered, rgb(UI_ACCENT))
+	ui_color(style, .ScrollbarGrabActive, rgb(UI_GREY))
+
+	ui_color(style, .CheckMark, rgb(UI_ACCENT))
+	ui_color(style, .SliderGrab, rgb(UI_ACCENT))
+	ui_color(style, .SliderGrabActive, rgb(UI_GREY))
+
+	ui_color(style, .Button, rgb(UI_RAISED))
+	ui_color(style, .ButtonHovered, rgb(UI_HOVER))
+	ui_color(style, .ButtonActive, rgb(UI_ACTIVE))
+
+	ui_color(style, .Header, rgb(UI_RAISED))
+	ui_color(style, .HeaderHovered, rgb(UI_HOVER))
+	ui_color(style, .HeaderActive, rgb(UI_ACTIVE))
+
+	ui_color(style, .Separator, rgb(UI_BORDER))
+	ui_color(style, .SeparatorHovered, rgb(UI_ACCENT))
+	ui_color(style, .SeparatorActive, rgb(UI_GREY))
+
+	ui_color(style, .ResizeGrip, rgb(UI_BORDER))
+	ui_color(style, .ResizeGripHovered, rgb(UI_ACCENT))
+	ui_color(style, .ResizeGripActive, rgb(UI_GREY))
+
+	ui_color(style, .Tab, rgb(UI_RAISED))
+	ui_color(style, .TabHovered, rgb(UI_HOVER))
+	ui_color(style, .TabSelected, rgb(UI_BG))
+	ui_color(style, .TabSelectedOverline, rgb(UI_ACCENT))
+	ui_color(style, .TabDimmed, rgb(UI_RAISED))
+	ui_color(style, .TabDimmedSelected, rgb(UI_BG))
+	ui_color(style, .TabDimmedSelectedOverline, rgb(UI_GREY))
+
+	ui_color(style, .TreeLines, rgb(UI_BORDER))
+	ui_color(style, .InputTextCursor, rgb(UI_TEXT))
+	ui_color(style, .TextSelectedBg, rgb(UI_ACTIVE))
+	ui_color(style, .TextLink, rgb(UI_ACCENT))
+	ui_color(style, .NavCursor, rgb(UI_ACCENT))
+	ui_color(style, .PlotLines, rgb(UI_ACCENT))
+	ui_color(style, .PlotLinesHovered, rgb(UI_GREY))
+	ui_color(style, .PlotHistogram, rgb(UI_ACCENT))
+	ui_color(style, .PlotHistogramHovered, rgb(UI_GREY))
+	ui_color(style, .TableHeaderBg, rgb(UI_RAISED))
+	ui_color(style, .TableBorderStrong, rgb(UI_BORDER))
+	ui_color(style, .TableBorderLight, rgb(UI_RAISED))
+	ui_color(style, .ModalWindowDimBg, {0, 0, 0, 0.5})
+}
+
+@(private = "file")
+ui_color :: proc(style: ^imgui.Style, col: imgui.Col, color: imgui.Vec4) {
+	style.Colors[int(col)] = color
+}
+
+@(private = "file")
+rgb :: proc(hex: u32) -> imgui.Vec4 {
+	return {f32(hex >> 16 & 0xFF) / 255, f32(hex >> 8 & 0xFF) / 255, f32(hex & 0xFF) / 255, 1}
 }
 
 // >-------------------------------------------------------------------- Systems
@@ -95,7 +230,7 @@ ui_system :: proc(stuff: Stuff) {
 		imgui.SeparatorText("Things")
 		query := ecs.query_make(stuff, {.Transform}, {})
 		for thing in ecs.query_iter(&query) {
-			if !imgui.TreeNodeEx(thing_label(stuff, thing), {.SpanAvailWidth}) do continue
+			if !imgui.TreeNodeEx(thing_label(stuff, thing), {.SpanAvailWidth, .FramePadding}) do continue
 
 			ui_inspect_part(&ui.inspector, stuff, thing, .Transform, Transform)
 			ui_inspect_part(&ui.inspector, stuff, thing, .Camera, Camera)
@@ -131,7 +266,7 @@ ui_inspect_part :: proc(
 	part := ecs.write_part(stuff, thing, kind, T)
 	if part == nil do return
 
-	if imgui.TreeNodeEx(fmt.ctprintf("%v", kind), {.DefaultOpen, .SpanAvailWidth}) {
+	if imgui.TreeNodeEx(fmt.ctprintf("%v", kind), {.DefaultOpen, .SpanAvailWidth, .FramePadding}) {
 		imgui_inspect(inspector, part)
 		imgui.TreePop()
 	}
@@ -189,7 +324,7 @@ imgui_inspect_node :: proc(inspector: ^Imgui_Inspector, n: shape.Node) -> (chang
 
 	switch v in n.value {
 	case shape.Struct:
-		if imgui.TreeNodeEx(label, {.DefaultOpen, .SpanAvailWidth}) {
+		if imgui.TreeNodeEx(label, {.DefaultOpen, .SpanAvailWidth, .FramePadding}) {
 			changed = inspect_fields(inspector, v)
 			imgui.TreePop()
 		}
@@ -198,7 +333,10 @@ imgui_inspect_node :: proc(inspector: ^Imgui_Inspector, n: shape.Node) -> (chang
 		if a, ok := float_vector(v); ok do return inspect_vector(inspector, label, a, n.tag)
 
 		count := shape.array_length(v)
-		if imgui.TreeNodeEx(fmt.ctprintf("%s (%d)###%s", label, count, label), {.SpanAvailWidth}) {
+		if imgui.TreeNodeEx(
+			fmt.ctprintf("%s (%d)###%s", label, count, label),
+			{.SpanAvailWidth, .FramePadding},
+		) {
 			it: shape.Elem_Iterator
 
 			for e in shape.iterate_elems(v, &it) {
@@ -212,7 +350,10 @@ imgui_inspect_node :: proc(inspector: ^Imgui_Inspector, n: shape.Node) -> (chang
 
 	case shape.Map:
 		count := shape.map_length(v)
-		if imgui.TreeNodeEx(fmt.ctprintf("%s (%d)###%s", label, count, label), {.SpanAvailWidth}) {
+		if imgui.TreeNodeEx(
+			fmt.ctprintf("%s (%d)###%s", label, count, label),
+			{.SpanAvailWidth, .FramePadding},
+		) {
 			it := 0
 
 			for key, value in shape.iterate_map(v, &it) {
@@ -228,7 +369,7 @@ imgui_inspect_node :: proc(inspector: ^Imgui_Inspector, n: shape.Node) -> (chang
 		}
 
 	case shape.Bit_Set:
-		if imgui.TreeNodeEx(label, {.SpanAvailWidth}) {
+		if imgui.TreeNodeEx(label, {.SpanAvailWidth, .FramePadding}) {
 			for i in 0 ..< shape.length(v) {
 				changed |= imgui_inspect_node(inspector, shape.member(v, i))
 			}
@@ -361,11 +502,12 @@ edit_scalars :: proc(
 	bounded: bool,
 ) -> bool {
 	flags := imgui.SliderFlags{.ClampOnInput}
+	format: cstring = type == .Float || type == .Double ? "%.3f" : nil
 
 	if count > 1 do flags += {.ColorMarkers}
-	if bounded do return imgui.SliderScalarN(label, type, data, count, lo, hi, nil, flags)
+	if bounded do return imgui.SliderScalarN(label, type, data, count, lo, hi, format, flags)
 
-	return imgui.DragScalarN(label, type, data, count, speed, lo, hi, nil, flags)
+	return imgui.DragScalarN(label, type, data, count, speed, lo, hi, format, flags)
 }
 
 // Converting a float past the integer's range is undefined, so it is clamped first.
