@@ -36,13 +36,15 @@ Gpu_Camera :: struct {
 
 #assert(size_of(Gpu_Camera) == 64)
 
+CAMERA_DEFAULT :: Camera {
+	focal_length = CAMERA_DEFAULT_FOCAL_LENGTH,
+	move_speed   = CAMERA_DEFAULT_MOVE_SPEED,
+	fast_mult    = CAMERA_DEFAULT_FAST_MULT,
+	sensitivity  = CAMERA_DEFAULT_SENSITIVITY,
+}
+
 camera_spawn :: proc(stuff: Stuff, pos, target: Vec3) -> Thing {
-	camera := Camera {
-		focal_length = CAMERA_DEFAULT_FOCAL_LENGTH,
-		move_speed   = CAMERA_DEFAULT_MOVE_SPEED,
-		fast_mult    = CAMERA_DEFAULT_FAST_MULT,
-		sensitivity  = CAMERA_DEFAULT_SENSITIVITY,
-	}
+	camera := CAMERA_DEFAULT
 	camera_look_at(&camera, pos, target)
 
 	thing := ecs.spawn(stuff)

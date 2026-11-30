@@ -29,6 +29,10 @@ Orbit :: struct {
 	speed:  f32 `min:"0"`,
 }
 
+ANIMATION_DEFAULT :: Animation {
+	motion = Bounce{height = 0.5, speed = 1},
+}
+
 animation_add :: proc(stuff: Stuff, thing: Thing, motion: Motion) {
 	transform, _ := ecs.get_part(stuff, thing, .Transform, Transform)
 	ecs.set_now(stuff, thing, .Animation, Animation{origin = transform.pos, motion = motion})

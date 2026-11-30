@@ -91,6 +91,7 @@ game_frame :: proc(world: ^World, events: []sdl.Event) {
 	append(list, ..events)
 
 	ecs.world_run_sync(world)
+	ecs.world_apply(world)
 }
 
 game_destroy :: proc(world: ^World) {

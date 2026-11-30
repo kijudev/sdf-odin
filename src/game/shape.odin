@@ -17,6 +17,12 @@ Shape :: struct {
 	color:  Color,
 }
 
+SHAPE_DEFAULT :: Shape {
+	kind   = .Sphere,
+	params = {0.5, 0, 0, 0},
+	color  = {0.8, 0.8, 0.8},
+}
+
 shape_sphere :: proc(radius: f32, color: Color) -> Shape {
 	return {kind = .Sphere, params = {radius, 0, 0, 0}, color = color}
 }

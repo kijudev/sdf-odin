@@ -18,6 +18,9 @@ Kind :: enum {
 	Ui,
 }
 
+PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Shape, .Light, .Animation}
+STASH_KINDS :: bit_set[Kind]{.Window, .Time, .Events, .Renderer, .Ui}
+
 Stage :: enum {
 	Input,
 	Update,

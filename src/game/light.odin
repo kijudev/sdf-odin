@@ -14,6 +14,12 @@ Light :: struct {
 	intensity: f32 `min:"0" max:"10"`,
 }
 
+LIGHT_DEFAULT :: Light {
+	kind      = .Point,
+	color     = {1, 1, 1},
+	intensity = 1,
+}
+
 light_spawn :: proc(stuff: Stuff, pos: Vec3, light: Light) -> Thing {
 	thing := ecs.spawn(stuff)
 	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos})

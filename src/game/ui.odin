@@ -229,9 +229,16 @@ ui_system :: proc(stuff: Stuff) {
 		imgui.Checkbox("Demo window", &ui.show_demo)
 
 		imgui.SeparatorText("Things")
+		if imgui.Button("New thing") {
+			thing := ecs.spawn(stuff)
+			ecs.set_later(stuff, thing, .Transform, TRANSFORM_DEFAULT)
+			ui.selected = thing
+		}
+
 		query := ecs.query_make(stuff, {.Transform}, {})
 		for thing in ecs.query_iter(&query) {
-			if !imgui.TreeNodeEx(thing_label(stuff, thing), {.SpanAvailWidth, .FramePadding}) do continue
+			label := fmt.ctprintf("%s###%d:%d", thing_label(stuff, thing), thing.idx, thing.gen)
+			if !imgui.TreeNodeEx(label, {.SpanAvailWidth, .FramePadding}) do continue
 
 			ui_inspect_parts(&ui.inspector, stuff, thing)
 			imgui.TreePop()
@@ -271,6 +278,39 @@ ui_inspect_parts :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, thing: Thing
 	ui_inspect_part(inspector, stuff, thing, .Shape, Shape)
 	ui_inspect_part(inspector, stuff, thing, .Light, Light)
 	ui_inspect_part(inspector, stuff, thing, .Animation, Animation)
+
+	missing: bit_set[Kind]
+	for kind in PART_KINDS do if !ecs.has(stuff, thing, kind) do missing += {kind}
+
+	imgui.BeginDisabled(missing == {})
+	if imgui.BeginCombo("##add_part", "Add part", {.NoArrowButton}) {
+		for kind in missing {
+			if imgui.Selectable(fmt.ctprintf("%v", kind)) do part_add_default(stuff, thing, kind)
+		}
+		imgui.EndCombo()
+	}
+	imgui.EndDisabled()
+
+	if imgui.Button("Destroy") do ecs.kill_later(stuff, thing)
+}
+
+@(private = "file")
+part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
+	#partial switch kind {
+	case .Transform:
+		ecs.set_later(stuff, thing, .Transform, TRANSFORM_DEFAULT)
+	case .Camera:
+		ecs.set_later(stuff, thing, .Camera, CAMERA_DEFAULT)
+	case .Shape:
+		ecs.set_later(stuff, thing, .Shape, SHAPE_DEFAULT)
+	case .Light:
+		ecs.set_later(stuff, thing, .Light, LIGHT_DEFAULT)
+	case .Animation:
+		transform, _ := ecs.get_part(stuff, thing, .Transform, Transform)
+		animation := ANIMATION_DEFAULT
+		animation.origin = transform.pos
+		ecs.set_later(stuff, thing, .Animation, animation)
+	}
 }
 
 @(private = "file")
@@ -284,7 +324,19 @@ ui_inspect_part :: proc(
 	part := ecs.write_part(stuff, thing, kind, T)
 	if part == nil do return
 
-	if imgui.TreeNodeEx(fmt.ctprintf("%v", kind), {.DefaultOpen, .SpanAvailWidth, .FramePadding}) {
+	imgui.PushIDInt(i32(kind))
+	defer imgui.PopID()
+
+	x := imgui.GetCursorPosX() + imgui.GetContentRegionAvail().x
+	open := imgui.TreeNodeEx(
+		fmt.ctprintf("%v", kind),
+		{.DefaultOpen, .SpanAvailWidth, .FramePadding, .AllowOverlap},
+	)
+
+	imgui.SameLine(x - imgui.CalcTextSize("Remove").x - 2 * imgui.GetStyle().FramePadding.x)
+	if imgui.Button("Remove") do ecs.remove_later(stuff, thing, kind)
+
+	if open {
 		imgui_inspect(inspector, part)
 		imgui.TreePop()
 	}
