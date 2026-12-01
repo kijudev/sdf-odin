@@ -42,6 +42,8 @@ Frag_Uniforms :: struct {
 	light_count:     u32,
 	bounds_max:      Vec3,
 	_pad1:           f32,
+	terrain:         Gpu_Terrain,
+	sky:             Gpu_Sky,
 	primitives:      [MAX_PRIMITIVES]Sdf_Primitive,
 	lights:          [MAX_LIGHTS]Gpu_Light,
 }
@@ -118,6 +120,8 @@ renderer_draw :: proc(
 	r: ^Renderer,
 	time: f32,
 	camera: Gpu_Camera,
+	terrain: Terrain,
+	sky: Sky,
 	primitives: []Sdf_Primitive,
 	lights: []Gpu_Light,
 ) {
@@ -139,6 +143,8 @@ renderer_draw :: proc(
 			resolution = {f32(w), f32(h)},
 			time       = time,
 			camera     = camera,
+			terrain    = terrain_to_gpu(terrain),
+			sky        = sky_to_gpu(sky),
 		}
 
 		count := min(len(primitives), MAX_PRIMITIVES)
@@ -200,7 +206,7 @@ shader_reload_system :: proc(stuff: Stuff) {
 
 // Draws from the first camera, nothing if there is none.
 // Stage:  Render.
-// Reads:  Time, Camera, Transform, Shape, Light.
+// Reads:  Time, Terrain, Sky, Camera, Transform, Shape, Light.
 // Writes: Renderer, Ui.
 render_system :: proc(stuff: Stuff) {
 	_ = ecs.write_stash(stuff, .Ui, Ui)
@@ -268,6 +274,8 @@ render_system :: proc(stuff: Stuff) {
 		write_renderer(stuff),
 		get_time(stuff).t,
 		gpu_camera,
+		get_terrain(stuff),
+		get_sky(stuff),
 		primitives[:primitive_count],
 		lights[:light_count],
 	)

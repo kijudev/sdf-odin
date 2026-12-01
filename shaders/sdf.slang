@@ -39,6 +39,41 @@ struct Gpu_Camera {
     float _pad2;
 };
 
+// Edited live from the devtools, see `Terrain` in terrain.odin.
+struct Gpu_Terrain {
+    float3 grass;
+    float ground_height;
+    float3 rock;
+    // Height of the tallest possible hill above `ground_height`.
+    float height;
+    float3 snow;
+    float snow_height;
+    // How many noise cells fit in one world unit. Smaller = wider hills.
+    float scale;
+    // Each octave's amplitude is multiplied by this. Higher = rougher terrain.
+    float gain;
+    // The terrain is flat inside this radius around the origin, so the shapes have
+    // somewhere to stand, and it rises to full height over `clearing_falloff`.
+    float clearing_radius;
+    float clearing_falloff;
+    // Marching only needs the big shapes, normals need the small bumps too.
+    int octaves_march;
+    int octaves_normal;
+    float2 _pad;
+};
+
+struct Gpu_Sky {
+    float3 horizon;
+    float ambient;
+    float3 zenith;
+    // Fog hides ~63% of the surface color at this distance.
+    float fog_distance;
+    float sun_sharpness;
+    float glow_strength;
+    float glow_sharpness;
+    float _pad;
+};
+
 static const uint MAX_PRIMITIVES = 32;
 static const uint MAX_LIGHTS     = 8;
 
@@ -51,6 +86,8 @@ struct Uniforms {
     uint light_count;
     float3 bounds_max;
     float _pad1;
+    Gpu_Terrain terrain;
+    Gpu_Sky sky;
     Sdf_Primitive primitives[MAX_PRIMITIVES];
     Light lights[MAX_LIGHTS];
 };
@@ -183,33 +220,10 @@ float scene_distance(float3 p) {
 
 // >-------------------------------------------------------------------- Terrain
 
-static const float GROUND_HEIGHT  = 0.0;
-
-// Height of the tallest possible hill above `GROUND_HEIGHT`.
-static const float TERRAIN_HEIGHT = 2.0;
-
-// How many noise cells fit in one world unit. Smaller = wider hills.
-static const float TERRAIN_SCALE  = 0.05;
-
-// Each octave's amplitude is multiplied by this. Higher = rougher terrain.
-static const float TERRAIN_GAIN   = 0.55;
-
-// Marching only needs the big shapes, normals need the small bumps too.
-static const int   OCTAVES_MARCH  = 2;
-static const int   OCTAVES_NORMAL = 6;
-
-// The terrain is flat inside this radius around the origin, so the shapes have
-// somewhere to stand, and it rises to full height over `CLEARING_FALLOFF`.
-static const float CLEARING_RADIUS  = 4.0;
-static const float CLEARING_FALLOFF = 6.0;
-
 // fBm never goes above 1, so the terrain never goes above this.
-static const float TERRAIN_MAX = GROUND_HEIGHT + TERRAIN_HEIGHT;
-
-static const float3 TERRAIN_GRASS = float3(0.4, 0.4, 0.4);
-static const float3 TERRAIN_ROCK  = float3(0.2, 0.17, 0.14);
-static const float3 TERRAIN_SNOW  = float3(0.9, 0.92, 0.98);
-static const float  SNOW_HEIGHT   = 1.0;
+float terrain_max() {
+    return u.terrain.ground_height + u.terrain.height;
+}
 
 // Takes in integer grid coordinates.
 // Returns a random value in [0, 1], always the same for the same coordinates.
@@ -248,7 +262,7 @@ float value_noise(float2 x) {
 static const float2x2 OCTAVE_ROTATION = float2x2(0.8, -0.6, 0.6, 0.8);
 
 // Fractional Brownian motion - noise stacked on top of itself, each octave has
-// double the frequency and `TERRAIN_GAIN` times the amplitude of the previous one.
+// double the frequency and `gain` times the amplitude of the previous one.
 // Takes in a 2D point and number of octaves.
 // Returns a value in [0, 1).
 float fbm(float2 p, int octaves) {
@@ -258,7 +272,7 @@ float fbm(float2 p, int octaves) {
     for (int i = 0; i < octaves; i++) {
         sum += amp * value_noise(p);
         p    = mul(OCTAVE_ROTATION, p) * 2.0;
-        amp *= TERRAIN_GAIN;
+        amp *= u.terrain.gain;
     }
 
     return sum;
@@ -267,12 +281,13 @@ float fbm(float2 p, int octaves) {
 // Takes in a horizontal world position and number of octaves.
 // Returns the height of the terrain at that position.
 float terrain_height(float2 xz, int octaves) {
-    float h = TERRAIN_HEIGHT * fbm(xz * TERRAIN_SCALE, octaves);
+    Gpu_Terrain tr = u.terrain;
+    float h = tr.height * fbm(xz * tr.scale, octaves);
 
     // 0 inside of the clearing, 1 outside of it.
-    float mask = smoothstep(CLEARING_RADIUS, CLEARING_RADIUS + CLEARING_FALLOFF, length(xz));
+    float mask = smoothstep(tr.clearing_radius, tr.clearing_radius + tr.clearing_falloff, length(xz));
 
-    return GROUND_HEIGHT + h * mask;
+    return tr.ground_height + h * mask;
 }
 
 // Takes in a point on the terrain and its normal.
@@ -280,11 +295,11 @@ float terrain_height(float2 xz, int octaves) {
 float3 terrain_color(float3 p, float3 n) {
     // `n.y` is 1 on flat ground and goes to 0 as it gets steeper.
     float rock = 1.0 - smoothstep(0.6, 0.8, n.y);
-    float3 col = lerp(TERRAIN_GRASS, TERRAIN_ROCK, rock);
+    float3 col = lerp(u.terrain.grass, u.terrain.rock, rock);
 
     // Snow only stays on high places which are not too steep.
-    float snow = smoothstep(SNOW_HEIGHT, SNOW_HEIGHT + 1.0, p.y) * smoothstep(0.5, 0.8, n.y);
-    return lerp(col, TERRAIN_SNOW, snow);
+    float snow = smoothstep(u.terrain.snow_height, u.terrain.snow_height + 1.0, p.y) * smoothstep(0.5, 0.8, n.y);
+    return lerp(col, u.terrain.snow, snow);
 }
 
 // >------------------------------------------------------------------ Rendering
@@ -293,8 +308,6 @@ static const int   MAX_STEPS = 128;
 static const float MAX_DIST  = 150.0;
 static const float SURF_EPS  = 0.001;
 
-// Higher = fog starts closer.
-static const float FOG_DENSITY = 0.0002;
 
 // Ray-box intersection using the slab method.
 // Takes ray origin - ro, and ray direction - rd.
@@ -330,16 +343,16 @@ float terrain_step(float t, float h) {
 // Returns the distance along the ray to the terrain or `MAX_DIST` if it missed.
 float ray_terrain(float3 ro, float3 rd) {
     float t_prev = 0.0;
-    float h_prev = ro.y - terrain_height(ro.xz, OCTAVES_MARCH);
+    float h_prev = ro.y - terrain_height(ro.xz, u.terrain.octaves_march);
     float t      = 0.01;
 
     for (int i = 0; i < TERRAIN_STEPS && t < MAX_DIST; i++) {
         float3 p = ro + rd * t;
 
         // Above the highest hill and going up, nothing can be hit anymore.
-        if (p.y > TERRAIN_MAX && rd.y >= 0.0) break;
+        if (p.y > terrain_max() && rd.y >= 0.0) break;
 
-        float h = p.y - terrain_height(p.xz, OCTAVES_MARCH);
+        float h = p.y - terrain_height(p.xz, u.terrain.octaves_march);
 
         // The surface is somewhere between the previous and this step. Assume the
         // terrain is a straight line in between, and find where the ray crosses it.
@@ -360,10 +373,10 @@ float3 terrain_normal(float3 p, float t) {
     // the tiny octaves change more within one pixel than between pixels.
     float e = 0.001 + 0.002 * t;
 
-    float hx = terrain_height(p.xz - float2(e, 0.0), OCTAVES_NORMAL) -
-               terrain_height(p.xz + float2(e, 0.0), OCTAVES_NORMAL);
-    float hz = terrain_height(p.xz - float2(0.0, e), OCTAVES_NORMAL) -
-               terrain_height(p.xz + float2(0.0, e), OCTAVES_NORMAL);
+    float hx = terrain_height(p.xz - float2(e, 0.0), u.terrain.octaves_normal) -
+               terrain_height(p.xz + float2(e, 0.0), u.terrain.octaves_normal);
+    float hz = terrain_height(p.xz - float2(0.0, e), u.terrain.octaves_normal) -
+               terrain_height(p.xz + float2(0.0, e), u.terrain.octaves_normal);
 
     // The slope is (h(x+e) - h(x-e)) / 2e. The vector going up the slope is
     // (2e, h(x+e) - h(x-e)), and the one perpendicular to that is (-dh, 2e).
@@ -437,9 +450,9 @@ float terrain_shadow(float3 ro, float3 rd, float t_max) {
 
     for (int i = 0; i < TERRAIN_SHADOW_STEPS && t < t_max; i++) {
         float3 p = ro + rd * t;
-        if (p.y > TERRAIN_MAX && rd.y >= 0.0) break;
+        if (p.y > terrain_max() && rd.y >= 0.0) break;
 
-        float h = p.y - terrain_height(p.xz, OCTAVES_MARCH);
+        float h = p.y - terrain_height(p.xz, u.terrain.octaves_march);
         if (h < 0.0) return 0.0;
 
         res = min(res, SHADOW_K * h / t);
@@ -449,13 +462,10 @@ float terrain_shadow(float3 ro, float3 rd, float t_max) {
     return smoothstep(0.0, 1.0, res);
 }
 
-static const float3 SKY_HORIZON = float3(0.75, 0.85, 0.95);
-static const float3 SKY_ZENITH  = float3(0.20, 0.40, 0.85);
-static const float  AMBIENT     = 0.3;
 
 float3 sky_gradient(float3 dir) {
     // sqrt makes the horizon band thin, so most of the sky is blue.
-    return lerp(SKY_HORIZON, SKY_ZENITH, sqrt(saturate(dir.y)));
+    return lerp(u.sky.horizon, u.sky.zenith, sqrt(saturate(dir.y)));
 }
 
 float3 sky_color(float3 rd) {
@@ -467,7 +477,7 @@ float3 sky_color(float3 rd) {
 
         // 1 when looking straight at the sun. High power = small disk, low power = wide glow.
         float s = saturate(dot(rd, l.pos_or_dir));
-        col += l.color * (pow(s, 800.0) + 0.15 * pow(s, 6.0));
+        col += l.color * (pow(s, u.sky.sun_sharpness) + u.sky.glow_strength * pow(s, u.sky.glow_sharpness));
     }
 
     return col;
@@ -476,7 +486,7 @@ float3 sky_color(float3 rd) {
 float3 shade(float3 p, float3 n, float3 albedo) {
     // Ambient is light coming from the sky in the direction of the normal, so shadows
     // pick up a blue tint. Faces pointing down get less of it.
-    float3 light = AMBIENT * sky_gradient(n) * (0.5 + 0.5 * n.y);
+    float3 light = u.sky.ambient * sky_gradient(n) * (0.5 + 0.5 * n.y);
 
     for (uint i = 0; i < u.light_count; i++) {
         Light l = u.lights[i];
@@ -529,7 +539,8 @@ float4 fragment_main(Vertex_Output input) : SV_Target {
         float3 albedo = hit_obj ? scene_surface(p).color : terrain_color(p, n);
 
         col = shade(p, n, albedo);
-        col = lerp(col, sky, 1.0 - exp(-FOG_DENSITY * t * t));
+        float fog = t / u.sky.fog_distance;
+        col = lerp(col, sky, 1.0 - exp(-fog * fog));
     }
 
     col = pow(col, 1.0 / 2.2);

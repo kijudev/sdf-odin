@@ -23,10 +23,14 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.register_stash(world, .Ui, Ui, proc(stash: rawptr) {
 		imgui_inspector_destroy(&(^Ui)(stash).inspector)
 	})
+	ecs.register_stash(world, .Terrain, Terrain)
+	ecs.register_stash(world, .Sky, Sky)
 
 	ecs.write_stash(world, .Window, Window).handle = window
 	renderer_init(ecs.write_stash(world, .Renderer, Renderer), window)
 	imgui_inspector_init(&ecs.write_stash(world, .Ui, Ui).inspector)
+	ecs.write_stash(world, .Terrain, Terrain)^ = TERRAIN_DEFAULT
+	ecs.write_stash(world, .Sky, Sky)^ = SKY_DEFAULT
 
 	ecs.world_schedule(world, time_system, "time", .Input, {}, {.Time})
 	ecs.world_schedule(world, ui_begin_system, "ui_begin", .Input, {}, {.Ui, .Events})
@@ -61,7 +65,7 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 		"ui",
 		.Update,
 		{},
-		{.Ui, .Transform, .Camera, .Shape, .Light, .Animation},
+		{.Ui, .Terrain, .Sky, .Transform, .Camera, .Shape, .Light, .Animation},
 	)
 	ecs.world_schedule(
 		world,
@@ -78,7 +82,7 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 		render_system,
 		"render",
 		.Render,
-		{.Time, .Camera, .Transform, .Shape, .Light},
+		{.Time, .Terrain, .Sky, .Camera, .Transform, .Shape, .Light},
 		{.Renderer, .Ui},
 	)
 

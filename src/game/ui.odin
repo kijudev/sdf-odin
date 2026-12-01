@@ -218,7 +218,7 @@ ui_begin_system :: proc(stuff: Stuff) {
 
 // Stage:  Update.
 // Reads:  -.
-// Writes: Ui, Transform, Camera, Shape, Light, Animation.
+// Writes: Ui, Terrain, Sky, Transform, Camera, Shape, Light, Animation.
 ui_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 
@@ -227,6 +227,10 @@ ui_system :: proc(stuff: Stuff) {
 		io := imgui.GetIO()
 		imgui.Text("%.1f fps (%.2f ms)", f64(io.Framerate), f64(1000 / io.Framerate))
 		imgui.Checkbox("Demo window", &ui.show_demo)
+
+		imgui.SeparatorText("Stashes")
+		ui_inspect_stash(&ui.inspector, stuff, .Terrain, TERRAIN_DEFAULT)
+		ui_inspect_stash(&ui.inspector, stuff, .Sky, SKY_DEFAULT)
 
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") {
@@ -310,6 +314,28 @@ part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
 		animation := ANIMATION_DEFAULT
 		animation.origin = transform.pos
 		ecs.set_later(stuff, thing, .Animation, animation)
+	}
+}
+
+@(private = "file")
+ui_inspect_stash :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, kind: Kind, default: $T) {
+	stash := ecs.write_stash(stuff, kind, T)
+
+	imgui.PushIDInt(i32(kind))
+	defer imgui.PopID()
+
+	x := imgui.GetCursorPosX() + imgui.GetContentRegionAvail().x
+	open := imgui.TreeNodeEx(
+		fmt.ctprintf("%v", kind),
+		{.SpanAvailWidth, .FramePadding, .AllowOverlap},
+	)
+
+	imgui.SameLine(x - imgui.CalcTextSize("Reset").x - 2 * imgui.GetStyle().FramePadding.x)
+	if imgui.Button("Reset") do stash^ = default
+
+	if open {
+		imgui_inspect(inspector, stash)
+		imgui.TreePop()
 	}
 }
 
