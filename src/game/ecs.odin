@@ -18,10 +18,11 @@ Kind :: enum {
 	Ui,
 	Terrain,
 	Sky,
+	Blend,
 }
 
 PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Shape, .Light, .Animation}
-STASH_KINDS :: bit_set[Kind]{.Window, .Time, .Events, .Renderer, .Ui, .Terrain, .Sky}
+STASH_KINDS :: bit_set[Kind]{.Window, .Time, .Events, .Renderer, .Ui, .Terrain, .Sky, .Blend}
 
 Stage :: enum {
 	Input,

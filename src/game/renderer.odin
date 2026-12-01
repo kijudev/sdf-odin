@@ -11,9 +11,6 @@ SHADER_SRC :: "shaders/sdf.slang"
 MAX_PRIMITIVES :: 32
 MAX_LIGHTS :: 8
 
-// How far blended surfaces can bulge past the shapes. Must be >= SMOOTH_K in sdf.slang.
-SCENE_BOUNDS_MARGIN :: 0.1
-
 Sdf_Primitive :: struct {
 	pos:          Vec3,
 	kind:         Shape_Kind,
@@ -41,7 +38,7 @@ Frag_Uniforms :: struct {
 	bounds_min:      Vec3,
 	light_count:     u32,
 	bounds_max:      Vec3,
-	_pad1:           f32,
+	smooth_k:        f32,
 	terrain:         Gpu_Terrain,
 	sky:             Gpu_Sky,
 	primitives:      [MAX_PRIMITIVES]Sdf_Primitive,
@@ -122,6 +119,7 @@ renderer_draw :: proc(
 	camera: Gpu_Camera,
 	terrain: Terrain,
 	sky: Sky,
+	blend: Blend,
 	primitives: []Sdf_Primitive,
 	lights: []Gpu_Light,
 ) {
@@ -145,6 +143,7 @@ renderer_draw :: proc(
 			camera     = camera,
 			terrain    = terrain_to_gpu(terrain),
 			sky        = sky_to_gpu(sky),
+			smooth_k   = blend.smooth_k,
 		}
 
 		count := min(len(primitives), MAX_PRIMITIVES)
@@ -158,7 +157,7 @@ renderer_draw :: proc(
 		uniforms.bounds_min = max(f32)
 		uniforms.bounds_max = min(f32)
 		for prim in primitives[:count] {
-			extent := prim.bound_radius + SCENE_BOUNDS_MARGIN
+			extent := prim.bound_radius + blend.smooth_k
 			uniforms.bounds_min = linalg.min(uniforms.bounds_min, prim.pos - extent)
 			uniforms.bounds_max = linalg.max(uniforms.bounds_max, prim.pos + extent)
 		}
@@ -206,7 +205,7 @@ shader_reload_system :: proc(stuff: Stuff) {
 
 // Draws from the first camera, nothing if there is none.
 // Stage:  Render.
-// Reads:  Time, Terrain, Sky, Camera, Transform, Shape, Light.
+// Reads:  Time, Terrain, Sky, Blend, Camera, Transform, Shape, Light.
 // Writes: Renderer, Ui.
 render_system :: proc(stuff: Stuff) {
 	_ = ecs.write_stash(stuff, .Ui, Ui)
@@ -276,6 +275,7 @@ render_system :: proc(stuff: Stuff) {
 		gpu_camera,
 		get_terrain(stuff),
 		get_sky(stuff),
+		get_blend(stuff),
 		primitives[:primitive_count],
 		lights[:light_count],
 	)

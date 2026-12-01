@@ -218,7 +218,7 @@ ui_begin_system :: proc(stuff: Stuff) {
 
 // Stage:  Update.
 // Reads:  -.
-// Writes: Ui, Terrain, Sky, Transform, Camera, Shape, Light, Animation.
+// Writes: Ui, Terrain, Sky, Blend, Transform, Camera, Shape, Light, Animation.
 ui_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 
@@ -231,6 +231,7 @@ ui_system :: proc(stuff: Stuff) {
 		imgui.SeparatorText("Stashes")
 		ui_inspect_stash(&ui.inspector, stuff, .Terrain, TERRAIN_DEFAULT)
 		ui_inspect_stash(&ui.inspector, stuff, .Sky, SKY_DEFAULT)
+		ui_inspect_stash(&ui.inspector, stuff, .Blend, BLEND_DEFAULT)
 
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") {

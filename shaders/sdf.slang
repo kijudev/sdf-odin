@@ -85,7 +85,8 @@ struct Uniforms {
     float3 bounds_min;
     uint light_count;
     float3 bounds_max;
-    float _pad1;
+    // Smooth minimum factor, see `smin_cubic`.
+    float smooth_k;
     Gpu_Terrain terrain;
     Gpu_Sky sky;
     Sdf_Primitive primitives[MAX_PRIMITIVES];
@@ -166,9 +167,6 @@ float sdf_primitive(float3 p, Sdf_Primitive prim) {
 
 // >---------------------------------------------------------------------- Scene
 
-static const float SMOOTH_K     = 0.1;
-static const float BLEND_RANGE  = 6.0 * SMOOTH_K;
-
 struct Surface {
     float dist;
     float3 color;
@@ -184,10 +182,10 @@ Surface scene_surface(float3 p) {
         // This is an exact optimization.
         // Shapes which influence cannot be seen are skipped.
         float bound = length(p - prim.pos) - prim.bound_radius;
-        if (bound > s.dist + BLEND_RANGE) continue;
+        if (bound > s.dist + 6.0 * u.smooth_k) continue;
 
         // Smooth minimum of shapes. Shapes only combine for now.
-        float2 r = smin_cubic(s.dist, sdf_primitive(p, prim), SMOOTH_K);
+        float2 r = smin_cubic(s.dist, sdf_primitive(p, prim), u.smooth_k);
         s.dist  = r.x;
 
         // Linear interpolation of colors.
@@ -208,10 +206,10 @@ float scene_distance(float3 p) {
         // This is an exact optimization.
         // Shapes which influence cannot be seen are skipped.
         float bound = length(p - prim.pos) - prim.bound_radius;
-        if (bound > dist + BLEND_RANGE) continue;
+        if (bound > dist + 6.0 * u.smooth_k) continue;
 
         // Smooth minimum of shapes. Shapes only combine for now.
-        float2 r = smin_cubic(dist, sdf_primitive(p, prim), SMOOTH_K);
+        float2 r = smin_cubic(dist, sdf_primitive(p, prim), u.smooth_k);
         dist  = r.x;
     }
 
@@ -424,6 +422,7 @@ float soft_shadow(float3 ro, float3 rd, float t_max) {
     float t     = max(span.x, 0.02);
     float t_end = min(span.y, t_max);
     float res   = 1.0;
+    float d_prev = 1e20;
 
     for (int i = 0; i < 64 && t < t_end; i++) {
         float d = scene_distance(ro + rd * t);
@@ -431,8 +430,16 @@ float soft_shadow(float3 ro, float3 rd, float t_max) {
 
         // d / t is roughly the angle by which the ray missed a surface.
         // The closer the near-miss, the darker the penumbra.
-        res = min(res, SHADOW_K * d / t);
-        t += d;
+        // Only checking it at the samples misses the closest point when it falls
+        // between them, which shows up as bands. The spheres of radius `d_prev` and
+        // `d` are both empty, so the closest point is estimated where they intersect.
+        float y  = d * d / (2.0 * d_prev);
+        float dd = sqrt(max(d * d - y * y, 0.0));
+        res = min(res, SHADOW_K * dd / max(t - y, 1e-4));
+
+        d_prev = d;
+        // Clamped, so tiny steps don't stall and big ones don't skip a near-miss.
+        t += clamp(d, 0.005, 0.5);
     }
 
     return smoothstep(0.0, 1.0, res);

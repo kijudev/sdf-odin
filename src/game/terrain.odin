@@ -8,7 +8,7 @@ Terrain :: struct {
 	scale:            f32 `min:"0.001" max:"0.5"`,
 	gain:             f32 `min:"0" max:"1"`,
 	octaves_march:    i32 `min:"1" max:"16"`,
-	octaves_normal:   i32 `min:"1" max:"16"`,
+	octaves_normal:   i32 `min:"1" max:"32"`,
 	clearing_radius:  f32 `min:"0"`,
 	clearing_falloff: f32 `min:"0"`,
 	snow_height:      f32,
