@@ -22,15 +22,8 @@ Kind :: enum {
 }
 
 PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Shape, .Light}
-STASH_KINDS :: bit_set[Kind]{.Window, .Time, .Events, .Renderer, .Ui, .Terrain, .Sky, .Blend, .March}
 
-Stage :: enum {
-	Input,
-	Update,
-	Render,
-}
-
-World :: ecs.World(Kind, Stage)
-Stuff :: ecs.Stuff(Kind, Stage)
-Query :: ecs.Query(Kind, Stage)
+World :: ecs.World(Kind)
+Stuff :: ecs.Stuff(Kind)
+Query :: ecs.Query(Kind)
 Thing :: ecs.Thing

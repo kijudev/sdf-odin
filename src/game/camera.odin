@@ -116,9 +116,6 @@ camera_world_to_screen :: proc(
 
 // >-------------------------------------------------------------------- Systems
 
-// Stage:  Input.
-// Reads:  Window, Events.
-// Writes: Camera.
 camera_look_system :: proc(stuff: Stuff) {
 	window := ecs.get_stash(stuff, .Window, Window).handle
 	events := ecs.get_stash(stuff, .Events, Events).list
@@ -150,9 +147,6 @@ camera_look_system :: proc(stuff: Stuff) {
 	}
 }
 
-// Stage:  Update.
-// Reads:  Time, Camera, Ui.
-// Writes: Transform.
 camera_move_system :: proc(stuff: Stuff) {
 	if ecs.get_stash(stuff, .Ui, Ui).wants_keyboard do return
 
@@ -183,9 +177,6 @@ camera_move_system :: proc(stuff: Stuff) {
 	}
 }
 
-// Stage:  Input.
-// Reads:  Window, Events, Camera, Transform, Shape.
-// Writes: Ui.
 camera_pick_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 	window := ecs.get_stash(stuff, .Window, Window).handle

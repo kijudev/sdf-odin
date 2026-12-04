@@ -17,9 +17,6 @@ Time :: struct {
 	last_ticks: u64,
 }
 
-// Stage:  Input.
-// Reads:  -.
-// Writes: Time.
 time_system :: proc(stuff: Stuff) {
 	time := ecs.write_stash(stuff, .Time, Time)
 

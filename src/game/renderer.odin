@@ -12,11 +12,11 @@ MAX_PRIMITIVES :: 32
 MAX_LIGHTS :: 8
 
 Sdf_Primitive :: struct {
-	pos:          Vec3,
-	kind:         Shape_Kind,
-	params:       Vec4,
-	color:        Color,
-	_pad:         f32,
+	pos:    Vec3,
+	kind:   Shape_Kind,
+	params: Vec4,
+	color:  Color,
+	_pad:   f32,
 }
 
 #assert(size_of(Sdf_Primitive) == 48)
@@ -185,18 +185,12 @@ renderer_draw :: proc(
 
 // >-------------------------------------------------------------------- Systems
 
-// Stage:  Render.
-// Reads:  -.
-// Writes: Renderer.
 shader_reload_system :: proc(stuff: Stuff) {
 	renderer := ecs.write_stash(stuff, .Renderer, Renderer)
 	if shader_watch_changed(&renderer.watch) do renderer_reload_pipeline(renderer)
 }
 
 // Draws from the first camera, nothing if there is none.
-// Stage:  Render.
-// Reads:  Time, Terrain, Sky, Blend, March, Camera, Transform, Shape, Light.
-// Writes: Renderer, Ui.
 render_system :: proc(stuff: Stuff) {
 	_ = ecs.write_stash(stuff, .Ui, Ui)
 	imgui.Render()
@@ -222,10 +216,10 @@ render_system :: proc(stuff: Stuff) {
 
 		shape := ecs.get_part(&shape_query, .Shape, Shape)
 		primitives[primitive_count] = {
-			pos          = ecs.get_part(&shape_query, .Transform, Transform).pos,
-			kind         = shape.kind,
-			params       = shape.params,
-			color        = shape.color,
+			pos    = ecs.get_part(&shape_query, .Transform, Transform).pos,
+			kind   = shape.kind,
+			params = shape.params,
+			color  = shape.color,
 		}
 
 		primitive_count += 1

@@ -182,9 +182,6 @@ rgb :: proc(hex: u32) -> imgui.Vec4 {
 // >-------------------------------------------------------------------- Systems
 
 // Feeds events to ImGui and drops the ones it captured.
-// Stage:  Input.
-// Reads:  -.
-// Writes: Ui, Events.
 ui_begin_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 	list := &ecs.write_stash(stuff, .Events, Events).list
@@ -214,9 +211,6 @@ ui_begin_system :: proc(stuff: Stuff) {
 	ui.wants_keyboard = io.WantCaptureKeyboard
 }
 
-// Stage:  Update.
-// Reads:  -.
-// Writes: Ui, Terrain, Sky, Blend, March, Transform, Camera, Shape, Light.
 ui_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 

@@ -78,8 +78,8 @@ Every call asserts that the kind is registered, and the typed ones that the type
 `Part_Set`. The asserts are also available on their own as `part_pool_assert_registered` and
 `part_pool_assert_type`, and vanish entirely with `-disable-assert`.
 
-Parts are set with the untyped `set_raw` (`nil` zeroes the part); the typed `set_now` variants live
-on the world, which checks the type first. There are no proc groups. To remove every part of a
+Parts are set with the untyped `set_raw` (`nil` zeroes the part); the typed `set_now` lives on
+the world, which checks the type first. There are no proc groups. To remove every part of a
 thing, the world walks its archetype and calls `remove_unchecked` on each kind.
 
 # Stashes
@@ -135,6 +135,57 @@ thing idx, so a world pays for exactly the hierarchies it registers. `hierarchy_
 asserts the kind is registered and hands out the set, and `hierarchy_pool_remove_all` removes a
 killed thing from every set.
 
+# Dirty Tracking
+
+`Dirty_Set` tracks which things were written since the last clear. It knows nothing about kinds or
+parts. It has two layers:
+
+- **Bits**, one per thing idx, allocated up front. A thing is appended to the list only when its
+  bit goes from 0 to 1, so the list has no duplicates.
+- **The list** of `Thing`s, in the order they were first written. It grows with
+  `dynamic_allocator` to the most things marked between clears and keeps that memory. Every set bit
+  has its thing in the list, so clearing walks the list, not every bit.
+
+`all` marks the whole set without listing anyone. `write_parts` sets it, since it hands out every
+part at once, and so does a mark that makes the list as long as the kind's part count: walking
+that list is no cheaper than walking every part. Stale entries count towards that length, so this
+can over-mark, never miss.
+
+Bits are only cleared by a kill and by a clear, never by removing a part. So the list can hold dead
+things and things that lost the part since. `Dirty_Iter` skips both with one `part_set_has` check:
+a dead thing has no parts and a reused slot fails the gen check. Removing a part and adding it back
+doesn't list the thing twice, its bit is still set. When `all` is set the iterator walks the part
+set's own `things` instead. Things marked while iterating are visited too, the iterator reads the
+list by index.
+
+`Dirty_Pool($K)` keeps one set per kind registered with `register_dirty`, which has to be a part.
+Writes mark automatically: `set_now`, `add_now`, `write_part` (query variants too) and the applied
+`set_later`/`add_later`. That means "write access was requested", not "the value changed", and the
+mark happens when the pointer is handed out: writing through a pointer kept from earlier marks
+nothing. `mark_dirty` covers anything else. Reading (`is_dirty`, `iter_dirty`) needs the kind in
+`reads` and marking needs it in `writes`, like the part itself, so systems need no extra
+declarations. Clearing is world-only, with `clear_dirty` or `clear_dirties` at a sync point.
+Untracked kinds cost one bit test per write.
+
+Stashes can be tracked too, with the same `register_dirty`. A stash is one value, so it is one flag:
+`write_stash` sets it, `is_dirty(w, .Time)` and `mark_dirty(w, .Time)` take no thing, and the clears
+cover it. The flags are a `[K]bool` in the pool rather than a `bit_set[K]`, so systems writing
+different stashes never write the same memory once they run in parallel.
+
+Two escape hatches skip the marking, for systems that decide themselves what changed:
+
+- `write_part_unmarked`, `write_parts_unmarked` and `write_stash_unmarked` still check the system's
+  access.
+- `write_part_unchecked`, `write_parts_unchecked` and `write_stash_unchecked` don't check it
+  either. An undeclared write is invisible to the scheduler, so prefer declaring the kind or
+  `schedule_exclusive`.
+
+Limits to keep in mind:
+
+- Marks made between the last reader and the clear are lost, so clear right after the last reader.
+- There is one set of marks per kind: two readers at different rates can't both rely on it.
+- Kills and removes aren't reported, a reader only learns what is still there and changed.
+
 # Commands
 
 `Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Set_Value`,
@@ -149,16 +200,16 @@ packed offset may be misaligned for `T`. Offsets and sizes are `u32`, so the buf
 
 # World
 
-`World($K, $S)` owns a `Thing_Pool`, a `Part_Pool(K)`, an `Archetype_Pool(K)`, a
-`Hierarchy_Pool(K)`, a `Cmd_Buffer(K)`, a `Stash_Pool(K)` and a `System_Pool(K, S)`. `S` is the
-enum of system stages. `world_init` takes a `World_Params`, where a zero field means its default,
-so `world_init(&world, {capacity = 1024})` is enough.
+`World($K)` owns a `Thing_Pool`, a `Part_Pool(K)`, an `Archetype_Pool(K)`, a
+`Hierarchy_Pool(K)`, a `Dirty_Pool(K)`, a `Cmd_Buffer(K)`, a `Stash_Pool(K)` and a
+`System_Pool(K)`. `world_init` takes a `World_Params`, where a zero field means its default, so
+`world_init(&world, {capacity = 1024})` is enough.
 
 Sizes come in three kinds:
 
 - **Compile-time constants** are format limits: handle bit widths, the `u32` offsets of the command
   buffer, the page table of a part set. They aren't meant to be tuned.
-- **Capacities set at init** are what a game tunes: things, stash bytes, systems per stage. They are
+- **Capacities set at init** are what a game tunes: things, stash bytes, systems. They are
   allocated during setup with `static_allocator` (in `world_init`, and in `register_hierarchy` for
   each hierarchy's set), never move and are freed in `world_destroy`, so an arena fits.
 - **Growing storage** is what scales with play: part sets and the command buffer. It uses
@@ -199,15 +250,22 @@ buffer twice hands the same memory to two parts.
 
 `spawn` has no `_later` variant: the thing is needed right away to record commands for it.
 
-Systems are `proc(stuff: Stuff(K, S))`, scheduled with `world_schedule` into a stage with the
-kinds they read and write. Stash kinds go into `reads` and `writes` like part kinds, so two systems
-touching the same stash are ordered the same way as two touching the same part. Nothing checks that
-a system only touches what it declared. `world_run_stage_sync` runs one stage and
-`world_run_sync` runs every stage in the order of `S`. Neither applies commands: the main loop is
-the caller's, and it decides where the sync points go, with `world_apply` for commands and
-`world_rebuild_hierarchy` or `world_rebuild_hierarchies` for the hierarchy orders. The stage graph
-is rebuilt on the next run whenever systems were scheduled since the last build. Everything runs
-on one thread for now. `world_reset` keeps the scheduled systems.
+Systems are `proc(stuff: Stuff(K))`, scheduled with `world_schedule` with the kinds they read and
+write. Stash kinds go into `reads` and `writes` like part kinds, so two systems touching the same
+stash are ordered the same way as two touching the same part. Conflicting systems run in schedule
+order. `world_run_sync` runs every system once, rebuilding the graph first if systems were
+scheduled since the last run. Everything runs on one thread for now. `world_reset` keeps the
+scheduled systems.
+
+Sync points are systems that write every kind, so they run alone between
+what was scheduled before and after them:
+
+- `world_schedule_barrier` only orders.
+- `world_schedule_apply` also applies the commands recorded so far, so later systems see them.
+- `world_schedule_exclusive` takes any system. Use it for systems that reach into `stuff.world`,
+  e.g. to rebuild hierarchies; the scheduler only orders what is declared.
+
+Commands not applied by an apply system wait for the next one, or for `world_apply`.
 
 A hierarchy kind goes into `reads` and `writes` like a part or stash kind. Only `attach_now`,
 `detach_now` and the kills write a hierarchy, and only the link reads (`get_parent`,
@@ -229,7 +287,7 @@ hierarchy reads, `query_make`, `hierarchy_query_make`) need the kind in `reads` 
 "System move writes Position without declaring it in writes."
 
 The `_later` procs need no declaration. They only record into the command buffer, which is
-applied at a sync point outside the stage, so they can't race with another system. That makes
+applied at a sync point, so they can't race with another system. That makes
 `_now` calls barriers and `_later` calls free.
 
 `kill_now` and `kill_tree_now` touch whatever the thing has, so they check that footprint at
@@ -250,9 +308,9 @@ honest mistakes in the declarations, which the scheduler relies on.
 
 # Stuff and Queries
 
-`Stuff($K, $S)` is what a system gets. It forwards to its world, but only for things, parts,
-hierarchies and stashes: it cannot register kinds, apply commands, rebuild hierarchies or
-init/destroy/reset the world.
+`Stuff($K)` is what a system gets. It forwards to its world, but only for things, parts,
+hierarchies, dirty marks and stashes: it cannot register kinds, apply commands, rebuild
+hierarchies, clear dirty marks or init/destroy/reset the world.
 
 There are two query types over a shared `Query_Base` (the stuff, `include`, `exclude`, the current
 thing). Both iterate the things that have every kind of `include` and none of `exclude`, with
@@ -260,12 +318,12 @@ thing). Both iterate the things that have every kind of `include` and none of `e
 share a kind with `exclude`. `query.thing` is the current thing (nil once iteration ends), and
 `has`, `get_part`, `write_part` and `get_thing` take either type.
 
-`Query($K, $S)`, from `query_make`, walks the smallest part set of `include`, picked in
+`Query($K)`, from `query_make`, walks the smallest part set of `include`, picked in
 `query_make` and again in `query_refresh`, which also starts the iteration over. The part of that
 set is read straight at its dense index, and when `include` is that one kind and `exclude` is
 empty, no archetype is checked at all.
 
-`Hierarchy_Query($K, $S)`, from `hierarchy_query_make(stuff, kind, include, exclude)`, walks the
+`Hierarchy_Query($K)`, from `hierarchy_query_make(stuff, kind, include, exclude)`, walks the
 order of a hierarchy instead, so a parent always comes before its children, which is what
 propagating values down a tree needs. A thing in the hierarchy without the parts is skipped while
 its children are still visited, and a thing outside the hierarchy is never visited. The order is
@@ -277,6 +335,51 @@ the current thing's descendants in O(1) using `ends`. Calling them on a plain qu
 
 The hot procs are `#force_inline` with bounds checks off only where the index is already known to
 be valid. Inlining matters: without it, every iteration pays for real calls.
+
+# Memory
+
+Back of the napkin, in bytes. `N` is `capacity` (default 65536), `B` is `size_of(bit_set[K])`: 1,
+2, 4, 8 or 16 for up to 8, 16, 32, 64 or 128 kinds. Nothing ever shrinks: resets keep what was
+allocated, and only `world_destroy` frees.
+
+**Inline in `World`, no allocation.** Per-kind arrays live in the struct: about 770 B per kind of
+`K`, most of it the 64-pointer page table of each `Part_Set`. `World` is ~12 KiB for 16 kinds and
+~24 KiB for 32.
+
+**Preallocated by `world_init`**, with `static_allocator`:
+
+- Thing pool: `6 × N` (a 2 B slot and a 4 B free-list entry per thing). 384 KiB.
+- Archetype pool: `B × N`. 64 KiB for up to 8 kinds, 256 KiB for up to 32.
+- Stash pool: `stash_capacity`. 64 KiB.
+- System pool: `56 × S + S²` for `S` = `system_capacity`, the square is the dependency matrix.
+  7.5 KiB for 64 systems, 78 KiB for 256.
+
+That is ~520 KiB for a default world with up to 8 kinds.
+
+**Preallocated by `register_hierarchy`**, with `static_allocator`:
+
+- Each hierarchy: `30 × N` (16 B links, 4 B order, 2 B depth, 4 B end, 4 B position per thing).
+  1.9 MiB. This is the largest fixed cost; lower `capacity` if it is too much.
+
+**Preallocated by `register_dirty`**, with `static_allocator`:
+
+- Each tracked part kind: `N / 8` (one bit per thing). 8 KiB.
+- Each tracked stash kind: nothing, its flag lives in `World`.
+
+**Grown during play**, with `dynamic_allocator`:
+
+- Command buffer: `32 × cmd_capacity + cmd_parts_capacity` at init, 12 KiB by default. Roughly
+  doubles when a frame records more, and keeps its peak.
+- Part sets: nothing at `register_part`. Per part kind:
+  - Index pages: 64 KiB (16384 `u32`s), allocated the first time a thing in that index range gets
+    the part. Up to 64 pages, 4 MiB, when things with every index have it.
+  - Packed storage: `(4 + size_of(T)) × capacity`, where the capacity is the count rounded up to a
+    power of two. While growing, the old and new arrays exist at once.
+- Dirty lists: nothing at `register_dirty`. `4 ×` the most things marked between clears, per
+  tracked kind.
+
+Example: a default world with 4 kinds, one hierarchy and a 16 B part on 1000 things takes 2.4 MiB
+static and 96 KiB dynamic (12 KiB commands, 64 KiB index page, 20 KiB packed).
 
 # API
 

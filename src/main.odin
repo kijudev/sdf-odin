@@ -14,8 +14,8 @@ main :: proc() {
 	defer sdl.DestroyWindow(window)
 
 	world: game.World
-	game.game_init(&world, window)
-	defer game.game_destroy(&world)
+	game.init(&world, window)
+	defer game.destroy(&world)
 
 	events := make([dynamic]sdl.Event)
 	defer delete(events)
@@ -35,7 +35,7 @@ main :: proc() {
 			append(&events, ev)
 		}
 
-		game.game_frame(&world, events[:])
+		game.frame(&world, events[:])
 		free_all(context.temp_allocator)
 	}
 }
