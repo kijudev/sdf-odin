@@ -8,7 +8,6 @@ Kind :: enum {
 	Transform,
 	Shape,
 	Light,
-	Animation,
 
 	// stashes
 	Window,
@@ -19,10 +18,11 @@ Kind :: enum {
 	Terrain,
 	Sky,
 	Blend,
+	March,
 }
 
-PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Shape, .Light, .Animation}
-STASH_KINDS :: bit_set[Kind]{.Window, .Time, .Events, .Renderer, .Ui, .Terrain, .Sky, .Blend}
+PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Shape, .Light}
+STASH_KINDS :: bit_set[Kind]{.Window, .Time, .Events, .Renderer, .Ui, .Terrain, .Sky, .Blend, .March}
 
 Stage :: enum {
 	Input,

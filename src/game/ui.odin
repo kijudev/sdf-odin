@@ -7,7 +7,9 @@ import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
 import "../../libs/shape"
 import "core:fmt"
 import "core:reflect"
+import "core:slice"
 import "core:strconv"
+import "core:strings"
 import "core:unicode/utf8"
 import sdl "vendor:sdl3"
 
@@ -18,10 +20,6 @@ Ui :: struct {
 	wants_keyboard: bool,
 	inspector:      Imgui_Inspector,
 	selected:       Thing,
-}
-
-get_ui :: proc(stuff: Stuff) -> Ui {
-	return ecs.get_stash(stuff, .Ui, Ui)
 }
 
 ui_init :: proc(device: ^sdl.GPUDevice, window: ^sdl.Window) {
@@ -218,7 +216,7 @@ ui_begin_system :: proc(stuff: Stuff) {
 
 // Stage:  Update.
 // Reads:  -.
-// Writes: Ui, Terrain, Sky, Blend, Transform, Camera, Shape, Light, Animation.
+// Writes: Ui, Terrain, Sky, Blend, March, Transform, Camera, Shape, Light.
 ui_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 
@@ -232,6 +230,7 @@ ui_system :: proc(stuff: Stuff) {
 		ui_inspect_stash(&ui.inspector, stuff, .Terrain, TERRAIN_DEFAULT)
 		ui_inspect_stash(&ui.inspector, stuff, .Sky, SKY_DEFAULT)
 		ui_inspect_stash(&ui.inspector, stuff, .Blend, BLEND_DEFAULT)
+		ui_inspect_stash(&ui.inspector, stuff, .March, MARCH_DEFAULT)
 
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") {
@@ -240,8 +239,7 @@ ui_system :: proc(stuff: Stuff) {
 			ui.selected = thing
 		}
 
-		query := ecs.query_make(stuff, {.Transform}, {})
-		for thing in ecs.query_iter(&query) {
+		for thing in all_things(stuff) {
 			label := fmt.ctprintf("%s###%d:%d", thing_label(stuff, thing), thing.idx, thing.gen)
 			if !imgui.TreeNodeEx(label, {.SpanAvailWidth, .FramePadding}) do continue
 
@@ -266,11 +264,28 @@ ui_system :: proc(stuff: Stuff) {
 	if ui.show_demo do imgui.ShowDemoWindow(&ui.show_demo)
 }
 
+// Every thing with at least one part, in spawn order.
+@(private = "file")
+all_things :: proc(stuff: Stuff) -> []Thing {
+	things := make([dynamic]Thing, context.temp_allocator)
+
+	for kind in PART_KINDS {
+		for thing in ecs.get_things(stuff, kind) {
+			if !slice.contains(things[:], thing) do append(&things, thing)
+		}
+	}
+
+	slice.sort_by(things[:], proc(a, b: Thing) -> bool {return a.idx < b.idx})
+	return things[:]
+}
+
 @(private = "file")
 thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
+	light, is_light := ecs.get_part(stuff, thing, .Light, Light)
+
 	kind := "Thing"
 	if ecs.has(stuff, thing, .Camera) do kind = "Camera"
-	else if ecs.has(stuff, thing, .Light) do kind = "Light"
+	else if is_light do kind = light.kind == .Directional ? "Sun" : "Light"
 	else if ecs.has(stuff, thing, .Shape) do kind = "Shape"
 
 	return fmt.ctprintf("%s #%d gen %d", kind, thing.idx, thing.gen)
@@ -282,7 +297,6 @@ ui_inspect_parts :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, thing: Thing
 	ui_inspect_part(inspector, stuff, thing, .Camera, Camera)
 	ui_inspect_part(inspector, stuff, thing, .Shape, Shape)
 	ui_inspect_part(inspector, stuff, thing, .Light, Light)
-	ui_inspect_part(inspector, stuff, thing, .Animation, Animation)
 
 	missing: bit_set[Kind]
 	for kind in PART_KINDS do if !ecs.has(stuff, thing, kind) do missing += {kind}
@@ -292,6 +306,7 @@ ui_inspect_parts :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, thing: Thing
 		for kind in missing {
 			if imgui.Selectable(fmt.ctprintf("%v", kind)) do part_add_default(stuff, thing, kind)
 		}
+
 		imgui.EndCombo()
 	}
 	imgui.EndDisabled()
@@ -310,11 +325,6 @@ part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
 		ecs.set_later(stuff, thing, .Shape, SHAPE_DEFAULT)
 	case .Light:
 		ecs.set_later(stuff, thing, .Light, LIGHT_DEFAULT)
-	case .Animation:
-		transform, _ := ecs.get_part(stuff, thing, .Transform, Transform)
-		animation := ANIMATION_DEFAULT
-		animation.origin = transform.pos
-		ecs.set_later(stuff, thing, .Animation, animation)
 	}
 }
 
@@ -513,6 +523,8 @@ imgui_inspect_node :: proc(inspector: ^Imgui_Inspector, n: shape.Node) -> (chang
 inspect_fields :: proc(inspector: ^Imgui_Inspector, s: shape.Struct) -> (changed: bool) {
 	it := 0
 	for f in shape.iterate_fields(s, &it) {
+		// Padding for the GPU layout.
+		if strings.has_prefix(f.name, "_") do continue
 		changed |= imgui_inspect_node(inspector, f)
 	}
 	return

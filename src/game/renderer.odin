@@ -16,7 +16,7 @@ Sdf_Primitive :: struct {
 	kind:         Shape_Kind,
 	params:       Vec4,
 	color:        Color,
-	bound_radius: f32,
+	_pad:         f32,
 }
 
 #assert(size_of(Sdf_Primitive) == 48)
@@ -33,14 +33,14 @@ Gpu_Light :: struct {
 Frag_Uniforms :: struct {
 	resolution:      Vec2,
 	time:            f32,
-	primitive_count: u32,
-	camera:          Gpu_Camera,
-	bounds_min:      Vec3,
-	light_count:     u32,
-	bounds_max:      Vec3,
 	smooth_k:        f32,
-	terrain:         Gpu_Terrain,
-	sky:             Gpu_Sky,
+	camera:          Gpu_Camera,
+	terrain:         Terrain,
+	sky:             Sky,
+	march:           March,
+	primitive_count: u32,
+	light_count:     u32,
+	_pad:            [2]f32,
 	primitives:      [MAX_PRIMITIVES]Sdf_Primitive,
 	lights:          [MAX_LIGHTS]Gpu_Light,
 }
@@ -120,6 +120,7 @@ renderer_draw :: proc(
 	terrain: Terrain,
 	sky: Sky,
 	blend: Blend,
+	march: March,
 	primitives: []Sdf_Primitive,
 	lights: []Gpu_Light,
 ) {
@@ -141,8 +142,9 @@ renderer_draw :: proc(
 			resolution = {f32(w), f32(h)},
 			time       = time,
 			camera     = camera,
-			terrain    = terrain_to_gpu(terrain),
-			sky        = sky_to_gpu(sky),
+			terrain    = terrain,
+			sky        = sky,
+			march      = march,
 			smooth_k   = blend.smooth_k,
 		}
 
@@ -153,14 +155,6 @@ renderer_draw :: proc(
 		light_count := min(len(lights), MAX_LIGHTS)
 		copy(uniforms.lights[:], lights[:light_count])
 		uniforms.light_count = u32(light_count)
-
-		uniforms.bounds_min = max(f32)
-		uniforms.bounds_max = min(f32)
-		for prim in primitives[:count] {
-			extent := prim.bound_radius + blend.smooth_k
-			uniforms.bounds_min = linalg.min(uniforms.bounds_min, prim.pos - extent)
-			uniforms.bounds_max = linalg.max(uniforms.bounds_max, prim.pos + extent)
-		}
 
 		sdl.PushGPUFragmentUniformData(cmd, 0, &uniforms, size_of(uniforms))
 
@@ -189,23 +183,19 @@ renderer_draw :: proc(
 	_ = sdl.SubmitGPUCommandBuffer(cmd)
 }
 
-write_renderer :: proc(stuff: Stuff) -> ^Renderer {
-	return ecs.write_stash(stuff, .Renderer, Renderer)
-}
-
 // >-------------------------------------------------------------------- Systems
 
 // Stage:  Render.
 // Reads:  -.
 // Writes: Renderer.
 shader_reload_system :: proc(stuff: Stuff) {
-	renderer := write_renderer(stuff)
+	renderer := ecs.write_stash(stuff, .Renderer, Renderer)
 	if shader_watch_changed(&renderer.watch) do renderer_reload_pipeline(renderer)
 }
 
 // Draws from the first camera, nothing if there is none.
 // Stage:  Render.
-// Reads:  Time, Terrain, Sky, Blend, Camera, Transform, Shape, Light.
+// Reads:  Time, Terrain, Sky, Blend, March, Camera, Transform, Shape, Light.
 // Writes: Renderer, Ui.
 render_system :: proc(stuff: Stuff) {
 	_ = ecs.write_stash(stuff, .Ui, Ui)
@@ -236,7 +226,6 @@ render_system :: proc(stuff: Stuff) {
 			kind         = shape.kind,
 			params       = shape.params,
 			color        = shape.color,
-			bound_radius = shape_bound_radius(shape),
 		}
 
 		primitive_count += 1
@@ -270,12 +259,13 @@ render_system :: proc(stuff: Stuff) {
 	}
 
 	renderer_draw(
-		write_renderer(stuff),
-		get_time(stuff).t,
+		ecs.write_stash(stuff, .Renderer, Renderer),
+		ecs.get_stash(stuff, .Time, Time).t,
 		gpu_camera,
-		get_terrain(stuff),
-		get_sky(stuff),
-		get_blend(stuff),
+		ecs.get_stash(stuff, .Terrain, Terrain),
+		ecs.get_stash(stuff, .Sky, Sky),
+		ecs.get_stash(stuff, .Blend, Blend),
+		ecs.get_stash(stuff, .March, March),
 		primitives[:primitive_count],
 		lights[:light_count],
 	)

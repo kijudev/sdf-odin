@@ -10,7 +10,6 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.register_part(world, .Transform, Transform)
 	ecs.register_part(world, .Shape, Shape)
 	ecs.register_part(world, .Light, Light)
-	ecs.register_part(world, .Animation, Animation)
 
 	ecs.register_stash(world, .Window, Window)
 	ecs.register_stash(world, .Time, Time)
@@ -26,6 +25,7 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.register_stash(world, .Terrain, Terrain)
 	ecs.register_stash(world, .Sky, Sky)
 	ecs.register_stash(world, .Blend, Blend)
+	ecs.register_stash(world, .March, March)
 
 	ecs.write_stash(world, .Window, Window).handle = window
 	renderer_init(ecs.write_stash(world, .Renderer, Renderer), window)
@@ -33,6 +33,7 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.write_stash(world, .Terrain, Terrain)^ = TERRAIN_DEFAULT
 	ecs.write_stash(world, .Sky, Sky)^ = SKY_DEFAULT
 	ecs.write_stash(world, .Blend, Blend)^ = BLEND_DEFAULT
+	ecs.write_stash(world, .March, March)^ = MARCH_DEFAULT
 
 	ecs.world_schedule(world, time_system, "time", .Input, {}, {.Time})
 	ecs.world_schedule(world, ui_begin_system, "ui_begin", .Input, {}, {.Ui, .Events})
@@ -67,15 +68,7 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 		"ui",
 		.Update,
 		{},
-		{.Ui, .Terrain, .Sky, .Blend, .Transform, .Camera, .Shape, .Light, .Animation},
-	)
-	ecs.world_schedule(
-		world,
-		animation_system,
-		"animation",
-		.Update,
-		{.Time, .Animation},
-		{.Transform},
+		{.Ui, .Terrain, .Sky, .Blend, .March, .Transform, .Camera, .Shape, .Light},
 	)
 
 	ecs.world_schedule(world, shader_reload_system, "shader_reload", .Render, {}, {.Renderer})
@@ -84,7 +77,7 @@ game_init :: proc(world: ^World, window: ^sdl.Window) {
 		render_system,
 		"render",
 		.Render,
-		{.Time, .Terrain, .Sky, .Blend, .Camera, .Transform, .Shape, .Light},
+		{.Time, .Terrain, .Sky, .Blend, .March, .Camera, .Transform, .Shape, .Light},
 		{.Renderer, .Ui},
 	)
 
@@ -107,15 +100,8 @@ game_destroy :: proc(world: ^World) {
 game_spawn_scene :: proc(stuff: Stuff) {
 	camera_spawn(stuff, {0, 1.5, 5}, {0, 0.5, 0})
 
-	sphere := shape_spawn(stuff, {-2.0, 0.6, 0.0}, shape_sphere(0.5, {0.9, 0.3, 0.3}))
-	shape_spawn(stuff, {-1.0, 0.4, 0.0}, shape_box({0.35, 0.35, 0.35}, {0.3, 0.8, 0.4}))
-	torus := shape_spawn(stuff, {0.0, 0.6, 0.0}, shape_torus(0.4, 0.12, {0.3, 0.5, 0.9}))
-	capsule := shape_spawn(stuff, {1.0, 0.7, 0.0}, shape_capsule(0.3, 0.25, {0.9, 0.8, 0.3}))
-	shape_spawn(stuff, {2.0, 0.5, 0.0}, shape_cylinder(0.5, 0.3, {0.7, 0.4, 0.9}))
-
-	animation_add(stuff, sphere, Bounce{height = 0.8, speed = 2.0})
-	animation_add(stuff, torus, Slide{offset = {0.8, 0, 0}, speed = 0.7})
-	animation_add(stuff, capsule, Orbit{radius = 0.5, speed = 1.0})
+	shape_spawn(stuff, {-0.6, 0.5, 0}, shape_sphere(0.5, {0.9, 0.3, 0.3}))
+	shape_spawn(stuff, {0.6, 0.5, 0}, shape_sphere(0.5, {0.3, 0.5, 0.9}))
 
 	light_spawn(
 		stuff,
@@ -130,13 +116,7 @@ game_spawn_scene :: proc(stuff: Stuff) {
 
 	light_spawn(
 		stuff,
-		{-1.5, 1.5, 1.0},
-		Light{kind = .Point, color = {1.0, 0.5, 0.2}, intensity = 4.0},
-	)
-
-	light_spawn(
-		stuff,
-		{1.5, 1.2, -1.0},
-		Light{kind = .Point, color = {0.2, 0.5, 1.0}, intensity = 2.0},
+		{0, 0.1, 1.2},
+		Light{kind = .Point, color = {1.0, 0.5, 0.2}, intensity = 2.0},
 	)
 }

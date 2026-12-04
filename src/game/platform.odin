@@ -9,20 +9,12 @@ Window :: struct {
 	handle: ^sdl.Window,
 }
 
-get_window :: proc(stuff: Stuff) -> ^sdl.Window {
-	return ecs.get_stash(stuff, .Window, Window).handle
-}
-
 // >----------------------------------------------------------------- Time Stash
 
 Time :: struct {
 	dt:         f32,
 	t:          f32,
 	last_ticks: u64,
-}
-
-get_time :: proc(stuff: Stuff) -> Time {
-	return ecs.get_stash(stuff, .Time, Time)
 }
 
 // Stage:  Input.
@@ -41,8 +33,4 @@ time_system :: proc(stuff: Stuff) {
 
 Events :: struct {
 	list: [dynamic]sdl.Event,
-}
-
-get_events :: proc(stuff: Stuff) -> []sdl.Event {
-	return ecs.get_stash(stuff, .Events, Events).list[:]
 }

@@ -120,8 +120,8 @@ camera_world_to_screen :: proc(
 // Reads:  Window, Events.
 // Writes: Camera.
 camera_look_system :: proc(stuff: Stuff) {
-	window := get_window(stuff)
-	events := get_events(stuff)
+	window := ecs.get_stash(stuff, .Window, Window).handle
+	events := ecs.get_stash(stuff, .Events, Events).list
 
 	query := ecs.query_make(stuff, {.Camera}, {})
 	for _ in ecs.query_iter(&query) {
@@ -154,9 +154,9 @@ camera_look_system :: proc(stuff: Stuff) {
 // Reads:  Time, Camera, Ui.
 // Writes: Transform.
 camera_move_system :: proc(stuff: Stuff) {
-	if get_ui(stuff).wants_keyboard do return
+	if ecs.get_stash(stuff, .Ui, Ui).wants_keyboard do return
 
-	dt := get_time(stuff).dt
+	dt := ecs.get_stash(stuff, .Time, Time).dt
 	keys := sdl.GetKeyboardState(nil)
 
 	query := ecs.query_make(stuff, {.Camera, .Transform}, {})
@@ -188,12 +188,12 @@ camera_move_system :: proc(stuff: Stuff) {
 // Writes: Ui.
 camera_pick_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
-	window := get_window(stuff)
+	window := ecs.get_stash(stuff, .Window, Window).handle
 
 	width, height: i32
 	sdl.GetWindowSize(window, &width, &height)
 
-	for event in get_events(stuff) {
+	for event in ecs.get_stash(stuff, .Events, Events).list {
 		if event.type != .MOUSE_BUTTON_DOWN do continue
 		if event.button.button != sdl.BUTTON_LEFT do continue
 
