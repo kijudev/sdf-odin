@@ -22,6 +22,7 @@ Ui :: struct {
 	wants_keyboard: bool,
 	inspector:      Imgui_Inspector,
 	selected:       Thing,
+	gizmo:          Gizmo,
 }
 
 ui_init :: proc(device: ^sdl.GPUDevice, window: ^sdl.Window) {
@@ -176,7 +177,6 @@ ui_color :: proc(style: ^imgui.Style, col: imgui.Col, color: imgui.Vec4) {
 	style.Colors[int(col)] = color
 }
 
-@(private = "file")
 rgb :: proc(hex: u32) -> imgui.Vec4 {
 	return {f32(hex >> 16 & 0xFF) / 255, f32(hex >> 8 & 0xFF) / 255, f32(hex & 0xFF) / 255, 1}
 }
@@ -222,6 +222,11 @@ ui_system :: proc(stuff: Stuff) {
 		imgui.Text("%.1f fps (%.2f ms)", f64(io.Framerate), f64(1000 / io.Framerate))
 		imgui.Checkbox("Demo window", &ui.show_demo)
 
+		if imgui.TreeNodeEx("Controls", {.SpanAvailWidth, .FramePadding}) {
+			ui_controls(ui.gizmo)
+			imgui.TreePop()
+		}
+
 		imgui.SeparatorText("Settings")
 		settings := ecs.write_stash(stuff, .Settings, Settings)
 		ui_inspect_section(&ui.inspector, "Terrain", &settings.terrain, TERRAIN_DEFAULT)
@@ -259,6 +264,43 @@ ui_system :: proc(stuff: Stuff) {
 	}
 
 	if ui.show_demo do imgui.ShowDemoWindow(&ui.show_demo)
+}
+
+@(private = "file")
+ui_controls :: proc(gizmo: Gizmo) {
+	modes := [Gizmo_Mode]cstring {
+		.Translate = "translate",
+		.Rotate    = "rotate",
+		.Scale     = "scale",
+	}
+
+	imgui.TextDisabled("Gizmo")
+	imgui.SameLine()
+	imgui.Text("%s, %s", modes[gizmo.mode], gizmo.mode == .Scale || gizmo.local ? "local" : "world")
+
+	rows := [?][2]cstring {
+		{"LMB", "Select, drag handle"},
+		{"RMB", "Hold to look"},
+		{"WASD", "Move"},
+		{"Space/Ctrl", "Up, down"},
+		{"Shift", "Move faster"},
+		{"1", "Translate"},
+		{"2", "Rotate"},
+		{"3", "Scale"},
+		{"L", "Local, world axes"},
+		{"Center", "Free move, uniform scale"},
+	}
+
+	if !imgui.BeginTable("controls", 2, imgui.TableFlags_SizingFixedFit) do return
+
+	for row in rows {
+		imgui.TableNextColumn()
+		imgui.TextDisabled("%s", row[0])
+		imgui.TableNextColumn()
+		imgui.TextUnformatted(row[1])
+	}
+
+	imgui.EndTable()
 }
 
 // Every thing with at least one part, in spawn order.

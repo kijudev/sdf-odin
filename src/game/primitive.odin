@@ -118,3 +118,37 @@ primitive_spawn :: proc(stuff: Stuff, pos: Vec3, primitive: Primitive) -> Thing 
 	ecs.set_now(stuff, thing, .Primitive, primitive)
 	return thing
 }
+
+// `axis` is a local axis 0..2, or -1 for all of them. Resizes the shape instead of scaling
+// space, which would stop the SDF from being exact.
+shape_scaled :: proc(shape: Shape, axis: int, factor: f32) -> Shape {
+	vertical := axis == 1 || axis < 0
+	horizontal := axis != 1
+
+	switch s in shape {
+	case Sphere:
+		return Sphere{s.radius * factor}
+	case Box:
+		b := s
+		if axis < 0 do b.half_extents *= factor
+		else do b.half_extents[axis] *= factor
+		return b
+	case Torus:
+		t := s
+		if horizontal do t.major_radius *= factor
+		if vertical do t.minor_radius *= factor
+		return t
+	case Capsule:
+		c := s
+		if horizontal do c.radius *= factor
+		if vertical do c.half_height *= factor
+		return c
+	case Cylinder:
+		c := s
+		if horizontal do c.radius *= factor
+		if vertical do c.half_height *= factor
+		return c
+	}
+
+	return shape
+}
