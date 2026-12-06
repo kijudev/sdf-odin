@@ -22,7 +22,7 @@ LIGHT_DEFAULT :: Light {
 
 light_spawn :: proc(stuff: Stuff, pos: Vec3, light: Light) -> Thing {
 	thing := ecs.spawn(stuff)
-	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos})
+	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos, rot = QUAT_IDENTITY})
 	ecs.set_now(stuff, thing, .Light, light)
 	return thing
 }

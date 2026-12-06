@@ -6,6 +6,8 @@ import imgui_sdl "../../libs/imgui/imgui_impl_sdl3"
 import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
 import "../../libs/shape"
 import "core:fmt"
+import "core:math"
+import "core:math/linalg"
 import "core:reflect"
 import "core:slice"
 import "core:strconv"
@@ -411,6 +413,8 @@ imgui_inspect_node :: proc(inspector: ^Imgui_Inspector, n: shape.Node) -> (chang
 	switch n.info.id {
 	case Color:
 		return imgui.ColorEdit3(label, (^[3]f32)(n.data), {.Float})
+	case Quat:
+		return inspect_quat(label, (^Quat)(n.data))
 	case Thing:
 		thing := (^Thing)(n.data)^
 
@@ -522,6 +526,24 @@ inspect_fields :: proc(inspector: ^Imgui_Inspector, s: shape.Struct) -> (changed
 		changed |= imgui_inspect_node(inspector, f)
 	}
 	return
+}
+
+// Edited as XYZ Euler angles in degrees. Near +-90 on Y the other two can jump, the
+// rotation itself stays continuous.
+@(private = "file")
+inspect_quat :: proc(label: cstring, q: ^Quat) -> bool {
+	x, y, z := linalg.euler_angles_xyz_from_quaternion(q^)
+	degrees := [3]f32{math.to_degrees(x), math.to_degrees(y), math.to_degrees(z)}
+
+	if !imgui.DragFloat3(label, &degrees, 0.5, 0, 0, "%.1f°") do return false
+
+	q^ = linalg.quaternion_from_euler_angles(
+		math.to_radians(degrees.x),
+		math.to_radians(degrees.y),
+		math.to_radians(degrees.z),
+		.XYZ,
+	)
+	return true
 }
 
 // A fixed array of 2 to 4 f32, so Vec2, Vec3 and Vec4.

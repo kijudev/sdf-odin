@@ -15,11 +15,12 @@ Sdf_Primitive :: struct {
 	pos:    Vec3,
 	kind:   Shape_Kind,
 	params: Vec4,
+	rot:    Quat,
 	color:  Color,
 	_pad:   f32,
 }
 
-#assert(size_of(Sdf_Primitive) == 48)
+#assert(size_of(Sdf_Primitive) == 64)
 
 Gpu_Light :: struct {
 	pos_or_dir: Vec3,
@@ -215,10 +216,12 @@ render_system :: proc(stuff: Stuff) {
 		if primitive_count == MAX_PRIMITIVES do break
 
 		shape := ecs.get_part(&shape_query, .Shape, Shape)
+		transform := ecs.get_part(&shape_query, .Transform, Transform)
 		primitives[primitive_count] = {
-			pos    = ecs.get_part(&shape_query, .Transform, Transform).pos,
+			pos    = transform.pos,
 			kind   = shape.kind,
 			params = shape.params,
+			rot    = quat_normalize_or_identity(transform.rot),
 			color  = shape.color,
 		}
 

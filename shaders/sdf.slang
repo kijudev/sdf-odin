@@ -1,7 +1,7 @@
-static const uint KIND_SPHERE   = 0;
-static const uint KIND_BOX      = 1;
-static const uint KIND_TORUS    = 2;
-static const uint KIND_CAPSULE  = 3;
+static const uint KIND_SPHERE = 0;
+static const uint KIND_BOX = 1;
+static const uint KIND_TORUS = 2;
+static const uint KIND_CAPSULE = 3;
 static const uint KIND_CYLINDER = 4;
 
 // Params meaning per kind:
@@ -10,104 +10,114 @@ static const uint KIND_CYLINDER = 4;
 //   torus:    x = major radius, y = minor radius
 //   capsule:  x = half height, y = radius (vertical)
 //   cylinder: x = half height, y = radius (vertical)
-struct Sdf_Primitive {
+struct Sdf_Primitive
+{
     float3 pos;
-    uint   kind;
+    uint kind;
     float4 params;
+    float4 rot; // quaternion, xyz imaginary, w real
     float3 color;
-    float  _pad;
+    float _pad;
 };
 
 static const uint LIGHT_DIRECTIONAL = 0;
-static const uint LIGHT_POINT       = 1;
+static const uint LIGHT_POINT = 1;
 
-struct Light {
+struct Light
+{
     float3 pos_or_dir;
-    uint   kind;
+    uint kind;
     float3 color;
-    float  _pad;
+    float _pad;
 };
 
-struct Gpu_Camera {
+struct Gpu_Camera
+{
     float3 pos;
-    float  focal_length;
+    float focal_length;
     float3 forward;
-    float  _pad0;
+    float _pad0;
     float3 right;
-    float  _pad1;
+    float _pad1;
     float3 up;
-    float  _pad2;
+    float _pad2;
 };
 
 // The stashes from terrain.odin, sky.odin and march.odin, pushed as is.
-struct Terrain {
-    float  height;
-    float  scale;
-    float  gain;
-    int    octaves;
-    float  clearing_radius;
-    float  clearing_falloff;
+struct Terrain
+{
+    float height;
+    float scale;
+    float gain;
+    int octaves;
+    float clearing_radius;
+    float clearing_falloff;
     float2 _pad;
     float3 grass;
-    float  ground_height;
+    float ground_height;
     float3 rock;
-    float  rock_slope;
+    float rock_slope;
     float3 snow;
-    float  snow_height;
+    float snow_height;
 };
 
-struct Sky {
+struct Sky
+{
     float3 horizon;
-    float  fog_distance;
+    float fog_distance;
     float3 zenith;
-    float  ambient;
-    float  sun_sharpness;
-    float  glow_strength;
-    float  glow_sharpness;
-    float  _pad;
+    float ambient;
+    float sun_sharpness;
+    float glow_strength;
+    float glow_sharpness;
+    float _pad;
 };
 
-struct March {
-    int   max_steps;
+struct March
+{
+    int max_steps;
     float max_dist;
     float surf_eps;
     float terrain_step;
-    int   shadow_steps;
+    int shadow_steps;
     float shadow_k;
     float normal_eps;
     float _pad;
 };
 
 static const uint MAX_PRIMITIVES = 32;
-static const uint MAX_LIGHTS     = 8;
+static const uint MAX_LIGHTS = 8;
 
-struct Uniforms {
-    float2        resolution;
-    float         time;
-    float         smooth_k;
-    Gpu_Camera    camera;
-    Terrain       terrain;
-    Sky           sky;
-    March         march;
-    uint          primitive_count;
-    uint          light_count;
-    float2        _pad;
+struct Uniforms
+{
+    float2 resolution;
+    float time;
+    float smooth_k;
+    Gpu_Camera camera;
+    Terrain terrain;
+    Sky sky;
+    March march;
+    uint primitive_count;
+    uint light_count;
+    float2 _pad;
     Sdf_Primitive primitives[MAX_PRIMITIVES];
-    Light         lights[MAX_LIGHTS];
+    Light lights[MAX_LIGHTS];
 };
 
 // SDL3's GPU API pushes uniforms to descriptor set 3, slot 0.
 [[vk::binding(0, 3)]]
 ConstantBuffer<Uniforms> u;
 
-struct Vertex_Output {
+struct Vertex_Output
+{
     float4 pos : SV_Position;
 };
 
 // One triangle bigger than the screen. A quad would have a diagonal seam where
 // pixels get shaded twice.
 [shader("vertex")]
-Vertex_Output vertex_main(uint vid : SV_VulkanVertexID) {
+Vertex_Output vertex_main(uint vid: SV_VulkanVertexID)
+{
     float2 uv = float2((vid << 1) & 2, vid & 2);
     Vertex_Output o;
     o.pos = float4(uv * 2.0 - 1.0, 0.0, 1.0);
@@ -116,47 +126,68 @@ Vertex_Output vertex_main(uint vid : SV_VulkanVertexID) {
 
 // >------------------------------------------------------------- SDF Primitives
 
-float sdf_sphere(float3 p, float r) {
+float sdf_sphere(float3 p, float r)
+{
     return length(p) - r;
 }
 
-float sdf_box(float3 p, float3 b) {
+float sdf_box(float3 p, float3 b)
+{
     float3 d = abs(p) - b;
     return length(max(d, 0.0)) + min(max(d.x, max(d.y, d.z)), 0.0);
 }
 
-float sdf_torus(float3 p, float2 t) {
+float sdf_torus(float3 p, float2 t)
+{
     float2 q = float2(length(p.xz) - t.x, p.y);
     return length(q) - t.y;
 }
 
-float sdf_capsule(float3 p, float h, float r) {
+float sdf_capsule(float3 p, float h, float r)
+{
     p.y -= clamp(p.y, -h, h);
     return length(p) - r;
 }
 
-float sdf_cylinder(float3 p, float h, float r) {
+float sdf_cylinder(float3 p, float h, float r)
+{
     float2 d = abs(float2(length(p.xz), p.y)) - float2(r, h);
     return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
 }
 
-float sdf_primitive(float3 p, Sdf_Primitive prim) {
-    float3 q = p - prim.pos;
+float3 quat_rotate(float4 q, float3 v)
+{
+    float3 t = 2.0 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
+float sdf_primitive(float3 p, Sdf_Primitive prim)
+{
+    // Rotations preserve distance, so the inverse-rotated point gives an exact SDF.
+    float3 q = quat_rotate(float4(-prim.rot.xyz, prim.rot.w), p - prim.pos);
     float4 a = prim.params;
 
-    switch (prim.kind) {
-    case KIND_SPHERE:   return sdf_sphere(q, a.x);
-    case KIND_BOX:      return sdf_box(q, a.xyz);
-    case KIND_TORUS:    return sdf_torus(q, a.xy);
-    case KIND_CAPSULE:  return sdf_capsule(q, a.x, a.y);
-    case KIND_CYLINDER: return sdf_cylinder(q, a.x, a.y);
-    default:            return 1e10;
+    switch (prim.kind)
+    {
+    case KIND_SPHERE:
+        return sdf_sphere(q, a.x);
+    case KIND_BOX:
+        return sdf_box(q, a.xyz);
+    case KIND_TORUS:
+        return sdf_torus(q, a.xy);
+    case KIND_CAPSULE:
+        return sdf_capsule(q, a.x, a.y);
+    case KIND_CYLINDER:
+        return sdf_cylinder(q, a.x, a.y);
+    default:
+        return 1e10;
     }
 }
 
 // Smooth minimum. Returns the blended distance and how much of `b` is in it, for
 // blending colors.
-float2 smin(float a, float b, float k) {
+float2 smin(float a, float b, float k)
+{
     k *= 6.0;
     float h = max(k - abs(a - b), 0.0) / k;
     float m = h * h * h * 0.5;
@@ -168,21 +199,23 @@ float2 smin(float a, float b, float k) {
 
 // Random value in [0, 1] for integer grid coordinates. Integer math gives the
 // same result on every GPU, unlike `sin` hashes.
-float hash(int2 c) {
+float hash(int2 c)
+{
     uint2 q = uint2(c) * uint2(1597334673u, 3812015801u);
-    uint  n = (q.x ^ q.y) * 1597334673u;
+    uint n = (q.x ^ q.y) * 1597334673u;
     return float(n) * (1.0 / 4294967295.0);
 }
 
 // Smooth random value in [0, 1] - random values at grid corners, blended.
-float value_noise(float2 x) {
+float value_noise(float2 x)
+{
     float2 i = floor(x);
     float2 f = x - i;
 
     // Quintic curve has zero slope at cell edges, so the grid doesn't show.
     float2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 
-    int2  c = int2(i);
+    int2 c = int2(i);
     float a = hash(c);
     float b = hash(c + int2(1, 0));
     float d = hash(c + int2(0, 1));
@@ -196,20 +229,23 @@ static const float2x2 OCTAVE_ROTATION = float2x2(0.8, -0.6, 0.6, 0.8);
 
 // Noise stacked on itself, each octave has double the frequency and `gain` times
 // the amplitude of the previous one.
-float fbm(float2 p) {
+float fbm(float2 p)
+{
     float sum = 0.0;
     float amp = 0.5;
 
-    for (int i = 0; i < u.terrain.octaves; i++) {
+    for (int i = 0; i < u.terrain.octaves; i++)
+    {
         sum += amp * value_noise(p);
-        p    = mul(OCTAVE_ROTATION, p) * 2.0;
+        p = mul(OCTAVE_ROTATION, p) * 2.0;
         amp *= u.terrain.gain;
     }
 
     return sum;
 }
 
-float terrain_height(float2 xz) {
+float terrain_height(float2 xz)
+{
     Terrain tr = u.terrain;
     float h = tr.height * fbm(xz * tr.scale);
 
@@ -220,12 +256,13 @@ float terrain_height(float2 xz) {
 }
 
 // Grass on flat ground, rock on steep slopes, snow up high.
-float3 terrain_color(float3 p, float3 n) {
+float3 terrain_color(float3 p, float3 n)
+{
     Terrain tr = u.terrain;
 
     // `n.y` is 1 on flat ground and goes to 0 as it gets steeper.
-    float  rock = 1.0 - smoothstep(tr.rock_slope - 0.1, tr.rock_slope + 0.1, n.y);
-    float3 col  = lerp(tr.grass, tr.rock, rock);
+    float rock = 1.0 - smoothstep(tr.rock_slope - 0.1, tr.rock_slope + 0.1, n.y);
+    float3 col = lerp(tr.grass, tr.rock, rock);
 
     float snow = smoothstep(tr.snow_height, tr.snow_height + 1.0, p.y) * (1.0 - rock);
     return lerp(col, tr.snow, snow);
@@ -233,35 +270,40 @@ float3 terrain_color(float3 p, float3 n) {
 
 // >---------------------------------------------------------------------- Scene
 
-struct Surface {
-    float  dist;
+struct Surface
+{
+    float dist;
     float3 color;
-    bool   is_terrain;
+
+    // 0 = primitive, 1 = terrain. Used to pick the color in `fragment_main`.
+    float terrain_weight;
 };
 
-Surface scene(float3 p) {
+Surface scene(float3 p)
+{
     Surface s = { 1e10, float3(0.0), false };
 
-    for (uint i = 0; i < u.primitive_count; i++) {
+    for (uint i = 0; i < u.primitive_count; i++)
+    {
         Sdf_Primitive prim = u.primitives[i];
 
         float2 r = smin(s.dist, sdf_primitive(p, prim), u.smooth_k);
-        s.dist  = r.x;
+        s.dist = r.x;
         s.color = lerp(s.color, prim.color, r.y);
     }
 
     // Height above the terrain is not a true distance - on a slope the surface is
     // closer to the side than straight down - so it is scaled down to stay safe.
     float terrain = (p.y - terrain_height(p.xz)) * u.march.terrain_step;
-    if (terrain < s.dist) {
-        s.dist       = terrain;
-        s.is_terrain = true;
-    }
+    float2 r = smin(s.dist, terrain, u.smooth_k);
+    s.dist = r.x;
+    s.terrain_weight = r.y;
 
     return s;
 }
 
-float scene_distance(float3 p) {
+float scene_distance(float3 p)
+{
     return scene(p).dist;
 }
 
@@ -269,14 +311,17 @@ float scene_distance(float3 p) {
 
 // Sphere tracing - step forward by the distance to the nearest surface, which is
 // always safe. Returns the distance along the ray or -1 on a miss.
-float raymarch(float3 ro, float3 rd) {
+float raymarch(float3 ro, float3 rd)
+{
     float t = 0.0;
 
-    for (int i = 0; i < u.march.max_steps && t < u.march.max_dist; i++) {
+    for (int i = 0; i < u.march.max_steps && t < u.march.max_dist; i++)
+    {
         float d = scene_distance(ro + rd * t);
 
         // Far away a pixel covers more of the world, so a hit can be looser.
-        if (d < u.march.surf_eps * t) return t;
+        if (d < u.march.surf_eps * t)
+            return t;
         t += d;
     }
 
@@ -285,46 +330,51 @@ float raymarch(float3 ro, float3 rd) {
 
 // The normal is the gradient of the distance. Tetrahedron trick: 4 samples, not 6.
 // Spacing grows with distance, so far terrain doesn't shimmer.
-float3 calc_normal(float3 p, float t) {
+float3 calc_normal(float3 p, float t)
+{
     const float2 k = float2(1.0, -1.0);
     float e = u.march.normal_eps * max(t, 1.0);
 
-    return normalize(
-        k.xyy * scene_distance(p + k.xyy * e) +
-        k.yyx * scene_distance(p + k.yyx * e) +
-        k.yxy * scene_distance(p + k.yxy * e) +
-        k.xxx * scene_distance(p + k.xxx * e));
+    return normalize(k.xyy * scene_distance(p + k.xyy * e) + k.yyx * scene_distance(p + k.yyx * e) +
+                     k.yxy * scene_distance(p + k.yxy * e) + k.xxx * scene_distance(p + k.xxx * e));
 }
 
 // Marches towards the light. `d / t` is roughly the angle by which the ray missed
 // a surface, the closer the miss the darker the penumbra.
 // Returns 0 when fully in shadow, 1 when fully lit.
-float soft_shadow(float3 ro, float3 rd, float t_max) {
+float soft_shadow(float3 ro, float3 rd, float t_max)
+{
     float res = 1.0;
-    float t   = 0.0;
+    float t = 0.0;
 
-    for (int i = 0; i < u.march.shadow_steps && t < t_max; i++) {
+    for (int i = 0; i < u.march.shadow_steps && t < t_max; i++)
+    {
         float d = scene_distance(ro + rd * t);
-        if (d < u.march.surf_eps) return 0.0;
+        if (d < u.march.surf_eps)
+            return 0.0;
 
         res = min(res, u.march.shadow_k * d / max(t, 1e-4));
-        t  += d;
+        t += d;
     }
 
     return smoothstep(0.0, 1.0, res);
 }
 
-float3 sky_gradient(float3 dir) {
+float3 sky_gradient(float3 dir)
+{
     // sqrt makes the horizon band thin, so most of the sky is blue.
     return lerp(u.sky.horizon, u.sky.zenith, sqrt(saturate(dir.y)));
 }
 
-float3 sky_color(float3 rd) {
+float3 sky_color(float3 rd)
+{
     float3 col = sky_gradient(rd);
 
-    for (uint i = 0; i < u.light_count; i++) {
+    for (uint i = 0; i < u.light_count; i++)
+    {
         Light l = u.lights[i];
-        if (l.kind != LIGHT_DIRECTIONAL) continue;
+        if (l.kind != LIGHT_DIRECTIONAL)
+            continue;
 
         // 1 when looking straight at the sun. High power = small disk, low = wide glow.
         float s = saturate(dot(rd, l.pos_or_dir));
@@ -334,27 +384,31 @@ float3 sky_color(float3 rd) {
     return col;
 }
 
-float3 shade(float3 p, float3 n, float3 albedo) {
+float3 shade(float3 p, float3 n, float3 albedo)
+{
     // Light from the sky in the direction of the normal, so shadows get a blue
     // tint. Faces pointing down get less of it.
     float3 light = u.sky.ambient * sky_gradient(n) * (0.5 + 0.5 * n.y);
 
-    for (uint i = 0; i < u.light_count; i++) {
+    for (uint i = 0; i < u.light_count; i++)
+    {
         Light l = u.lights[i];
 
-        float3 to_light    = l.pos_or_dir;
-        float  light_dist  = u.march.max_dist;
-        float  attenuation = 1.0;
+        float3 to_light = l.pos_or_dir;
+        float light_dist = u.march.max_dist;
+        float attenuation = 1.0;
 
-        if (l.kind == LIGHT_POINT) {
-            float3 v    = l.pos_or_dir - p;
-            light_dist  = length(v);
-            to_light    = v / light_dist;
+        if (l.kind == LIGHT_POINT)
+        {
+            float3 v = l.pos_or_dir - p;
+            light_dist = length(v);
+            to_light = v / light_dist;
             attenuation = 1.0 / (1.0 + light_dist * light_dist);
         }
 
         float n_dot_l = dot(n, to_light);
-        if (n_dot_l <= 0.0) continue;
+        if (n_dot_l <= 0.0)
+            continue;
 
         // Starting a bit off the surface, so the ray doesn't hit it right away.
         float shadow = soft_shadow(p + n * 0.01, to_light, light_dist);
@@ -365,7 +419,8 @@ float3 shade(float3 p, float3 n, float3 albedo) {
 }
 
 [shader("fragment")]
-float4 fragment_main(Vertex_Output input) : SV_Target {
+float4 fragment_main(Vertex_Output input) : SV_Target
+{
     float2 uv = (2.0 * input.pos.xy - u.resolution) / u.resolution.y;
     uv.y = -uv.y;
 
@@ -377,13 +432,14 @@ float4 fragment_main(Vertex_Output input) : SV_Target {
     float3 col = sky;
 
     float t = raymarch(ro, rd);
-    if (t > 0.0) {
-        float3  p = ro + rd * t;
-        float3  n = calc_normal(p, t);
+    if (t > 0.0)
+    {
+        float3 p = ro + rd * t;
+        float3 n = calc_normal(p, t);
         Surface s = scene(p);
 
         // Terrain color depends on the normal, so it is picked here and not in `scene`.
-        float3 albedo = s.is_terrain ? terrain_color(p, n) : s.color;
+        float3 albedo = lerp(s.color, terrain_color(p, n), s.terrain_weight);
         col = shade(p, n, albedo);
 
         // Fog hides ~63% of the surface color at `fog_distance`.

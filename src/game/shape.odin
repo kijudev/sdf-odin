@@ -66,7 +66,7 @@ shape_bound_radius :: proc(shape: Shape) -> f32 {
 
 shape_spawn :: proc(stuff: Stuff, pos: Vec3, shape: Shape) -> Thing {
 	thing := ecs.spawn(stuff)
-	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos})
+	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos, rot = QUAT_IDENTITY})
 	ecs.set_now(stuff, thing, .Shape, shape)
 	return thing
 }
