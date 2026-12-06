@@ -23,7 +23,7 @@ Camera :: struct {
 	looking:      bool,
 }
 
-Gpu_Camera :: struct {
+Camera_Gpu :: struct {
 	pos:          Vec3,
 	focal_length: f32,
 	forward:      Vec3,
@@ -34,7 +34,7 @@ Gpu_Camera :: struct {
 	_pad2:        f32,
 }
 
-#assert(size_of(Gpu_Camera) == 64)
+#assert(size_of(Camera_Gpu) == 64)
 
 CAMERA_DEFAULT :: Camera {
 	focal_length = CAMERA_DEFAULT_FOCAL_LENGTH,
@@ -117,8 +117,9 @@ camera_world_to_screen :: proc(
 // >-------------------------------------------------------------------- Systems
 
 camera_look_system :: proc(stuff: Stuff) {
-	window := ecs.get_stash(stuff, .Window, Window).handle
-	events := ecs.get_stash(stuff, .Events, Events).list
+	platform := ecs.get_stash(stuff, .Platform, Platform)
+	window := platform.window
+	events := platform.events
 
 	query := ecs.query_make(stuff, {.Camera}, {})
 	for _ in ecs.query_iter(&query) {
@@ -150,7 +151,7 @@ camera_look_system :: proc(stuff: Stuff) {
 camera_move_system :: proc(stuff: Stuff) {
 	if ecs.get_stash(stuff, .Ui, Ui).wants_keyboard do return
 
-	dt := ecs.get_stash(stuff, .Time, Time).dt
+	dt := ecs.get_stash(stuff, .Platform, Platform).dt
 	keys := sdl.GetKeyboardState(nil)
 
 	query := ecs.query_make(stuff, {.Camera, .Transform}, {})
@@ -179,12 +180,12 @@ camera_move_system :: proc(stuff: Stuff) {
 
 camera_pick_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
-	window := ecs.get_stash(stuff, .Window, Window).handle
+	platform := ecs.get_stash(stuff, .Platform, Platform)
 
 	width, height: i32
-	sdl.GetWindowSize(window, &width, &height)
+	sdl.GetWindowSize(platform.window, &width, &height)
 
-	for event in ecs.get_stash(stuff, .Events, Events).list {
+	for event in platform.events {
 		if event.type != .MOUSE_BUTTON_DOWN do continue
 		if event.button.button != sdl.BUTTON_LEFT do continue
 
@@ -210,11 +211,11 @@ camera_pick_system :: proc(stuff: Stuff) {
 @(private = "file")
 pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
 	best_t := max(f32)
-	query := ecs.query_make(stuff, {.Transform, .Shape}, {})
+	query := ecs.query_make(stuff, {.Transform, .Primitive}, {})
 
 	for candidate in ecs.query_iter(&query) {
 		center := ecs.get_part(&query, .Transform, Transform).pos
-		radius := shape_bound_radius(ecs.get_part(&query, .Shape, Shape))
+		radius := shape_bound_radius(ecs.get_part(&query, .Primitive, Primitive).shape)
 
 		oc := ro - center
 		b := linalg.dot(oc, rd)

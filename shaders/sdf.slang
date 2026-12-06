@@ -10,7 +10,7 @@ static const uint KIND_CYLINDER = 4;
 //   torus:    x = major radius, y = minor radius
 //   capsule:  x = half height, y = radius (vertical)
 //   cylinder: x = half height, y = radius (vertical)
-struct Sdf_Primitive
+struct Primitive_Gpu
 {
     float3 pos;
     uint kind;
@@ -23,7 +23,7 @@ struct Sdf_Primitive
 static const uint LIGHT_DIRECTIONAL = 0;
 static const uint LIGHT_POINT = 1;
 
-struct Light
+struct Light_Gpu
 {
     float3 pos_or_dir;
     uint kind;
@@ -31,7 +31,7 @@ struct Light
     float _pad;
 };
 
-struct Gpu_Camera
+struct Camera_Gpu
 {
     float3 pos;
     float focal_length;
@@ -43,8 +43,7 @@ struct Gpu_Camera
     float _pad2;
 };
 
-// The stashes from terrain.odin, sky.odin and march.odin, pushed as is.
-struct Terrain
+struct Terrain_Gpu
 {
     float height;
     float scale;
@@ -61,7 +60,7 @@ struct Terrain
     float snow_height;
 };
 
-struct Sky
+struct Sky_Gpu
 {
     float3 horizon;
     float fog_distance;
@@ -73,7 +72,7 @@ struct Sky
     float _pad;
 };
 
-struct March
+struct March_Gpu
 {
     int max_steps;
     float max_dist;
@@ -93,15 +92,15 @@ struct Uniforms
     float2 resolution;
     float time;
     float smooth_k;
-    Gpu_Camera camera;
-    Terrain terrain;
-    Sky sky;
-    March march;
+    Camera_Gpu camera;
+    Terrain_Gpu terrain;
+    Sky_Gpu sky;
+    March_Gpu march;
     uint primitive_count;
     uint light_count;
     float2 _pad;
-    Sdf_Primitive primitives[MAX_PRIMITIVES];
-    Light lights[MAX_LIGHTS];
+    Primitive_Gpu primitives[MAX_PRIMITIVES];
+    Light_Gpu lights[MAX_LIGHTS];
 };
 
 // SDL3's GPU API pushes uniforms to descriptor set 3, slot 0.
@@ -161,7 +160,7 @@ float3 quat_rotate(float4 q, float3 v)
     return v + q.w * t + cross(q.xyz, t);
 }
 
-float sdf_primitive(float3 p, Sdf_Primitive prim)
+float sdf_primitive(float3 p, Primitive_Gpu prim)
 {
     // Rotations preserve distance, so the inverse-rotated point gives an exact SDF.
     float3 q = quat_rotate(float4(-prim.rot.xyz, prim.rot.w), p - prim.pos);
@@ -246,7 +245,7 @@ float fbm(float2 p)
 
 float terrain_height(float2 xz)
 {
-    Terrain tr = u.terrain;
+    Terrain_Gpu tr = u.terrain;
     float h = tr.height * fbm(xz * tr.scale);
 
     // Flat around the origin, so the shapes have somewhere to stand.
@@ -258,7 +257,7 @@ float terrain_height(float2 xz)
 // Grass on flat ground, rock on steep slopes, snow up high.
 float3 terrain_color(float3 p, float3 n)
 {
-    Terrain tr = u.terrain;
+    Terrain_Gpu tr = u.terrain;
 
     // `n.y` is 1 on flat ground and goes to 0 as it gets steeper.
     float rock = 1.0 - smoothstep(tr.rock_slope - 0.1, tr.rock_slope + 0.1, n.y);
@@ -285,7 +284,7 @@ Surface scene(float3 p)
 
     for (uint i = 0; i < u.primitive_count; i++)
     {
-        Sdf_Primitive prim = u.primitives[i];
+        Primitive_Gpu prim = u.primitives[i];
 
         float2 r = smin(s.dist, sdf_primitive(p, prim), u.smooth_k);
         s.dist = r.x;
@@ -372,7 +371,7 @@ float3 sky_color(float3 rd)
 
     for (uint i = 0; i < u.light_count; i++)
     {
-        Light l = u.lights[i];
+        Light_Gpu l = u.lights[i];
         if (l.kind != LIGHT_DIRECTIONAL)
             continue;
 
@@ -392,7 +391,7 @@ float3 shade(float3 p, float3 n, float3 albedo)
 
     for (uint i = 0; i < u.light_count; i++)
     {
-        Light l = u.lights[i];
+        Light_Gpu l = u.lights[i];
 
         float3 to_light = l.pos_or_dir;
         float light_dist = u.march.max_dist;
@@ -424,7 +423,7 @@ float4 fragment_main(Vertex_Output input) : SV_Target
     float2 uv = (2.0 * input.pos.xy - u.resolution) / u.resolution.y;
     uv.y = -uv.y;
 
-    Gpu_Camera cam = u.camera;
+    Camera_Gpu cam = u.camera;
     float3 ro = cam.pos;
     float3 rd = normalize(uv.x * cam.right + uv.y * cam.up + cam.focal_length * cam.forward);
 

@@ -186,7 +186,7 @@ rgb :: proc(hex: u32) -> imgui.Vec4 {
 // Feeds events to ImGui and drops the ones it captured.
 ui_begin_system :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
-	list := &ecs.write_stash(stuff, .Events, Events).list
+	list := &ecs.write_stash(stuff, .Platform, Platform).events
 	io := imgui.GetIO()
 
 	kept := 0
@@ -222,11 +222,12 @@ ui_system :: proc(stuff: Stuff) {
 		imgui.Text("%.1f fps (%.2f ms)", f64(io.Framerate), f64(1000 / io.Framerate))
 		imgui.Checkbox("Demo window", &ui.show_demo)
 
-		imgui.SeparatorText("Stashes")
-		ui_inspect_stash(&ui.inspector, stuff, .Terrain, TERRAIN_DEFAULT)
-		ui_inspect_stash(&ui.inspector, stuff, .Sky, SKY_DEFAULT)
-		ui_inspect_stash(&ui.inspector, stuff, .Blend, BLEND_DEFAULT)
-		ui_inspect_stash(&ui.inspector, stuff, .March, MARCH_DEFAULT)
+		imgui.SeparatorText("Settings")
+		settings := ecs.write_stash(stuff, .Settings, Settings)
+		ui_inspect_section(&ui.inspector, "Terrain", &settings.terrain, TERRAIN_DEFAULT)
+		ui_inspect_section(&ui.inspector, "Sky", &settings.sky, SKY_DEFAULT)
+		ui_inspect_section(&ui.inspector, "March", &settings.march, MARCH_DEFAULT)
+		ui_inspect_section(&ui.inspector, "Blend", &settings.blend, BLEND_DEFAULT)
 
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") {
@@ -282,7 +283,7 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 	kind := "Thing"
 	if ecs.has(stuff, thing, .Camera) do kind = "Camera"
 	else if is_light do kind = light.kind == .Directional ? "Sun" : "Light"
-	else if ecs.has(stuff, thing, .Shape) do kind = "Shape"
+	else if ecs.has(stuff, thing, .Primitive) do kind = "Primitive"
 
 	return fmt.ctprintf("%s #%d gen %d", kind, thing.idx, thing.gen)
 }
@@ -291,7 +292,7 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 ui_inspect_parts :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, thing: Thing) {
 	ui_inspect_part(inspector, stuff, thing, .Transform, Transform)
 	ui_inspect_part(inspector, stuff, thing, .Camera, Camera)
-	ui_inspect_part(inspector, stuff, thing, .Shape, Shape)
+	ui_inspect_part(inspector, stuff, thing, .Primitive, Primitive)
 	ui_inspect_part(inspector, stuff, thing, .Light, Light)
 
 	missing: bit_set[Kind]
@@ -317,31 +318,31 @@ part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
 		ecs.set_later(stuff, thing, .Transform, TRANSFORM_DEFAULT)
 	case .Camera:
 		ecs.set_later(stuff, thing, .Camera, CAMERA_DEFAULT)
-	case .Shape:
-		ecs.set_later(stuff, thing, .Shape, SHAPE_DEFAULT)
+	case .Primitive:
+		ecs.set_later(stuff, thing, .Primitive, PRIMITIVE_DEFAULT)
 	case .Light:
 		ecs.set_later(stuff, thing, .Light, LIGHT_DEFAULT)
 	}
 }
 
 @(private = "file")
-ui_inspect_stash :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, kind: Kind, default: $T) {
-	stash := ecs.write_stash(stuff, kind, T)
-
-	imgui.PushIDInt(i32(kind))
+ui_inspect_section :: proc(
+	inspector: ^Imgui_Inspector,
+	label: cstring,
+	value: ^$T,
+	default: T,
+) {
+	imgui.PushID(label)
 	defer imgui.PopID()
 
 	x := imgui.GetCursorPosX() + imgui.GetContentRegionAvail().x
-	open := imgui.TreeNodeEx(
-		fmt.ctprintf("%v", kind),
-		{.SpanAvailWidth, .FramePadding, .AllowOverlap},
-	)
+	open := imgui.TreeNodeEx(label, {.SpanAvailWidth, .FramePadding, .AllowOverlap})
 
 	imgui.SameLine(x - imgui.CalcTextSize("Reset").x - 2 * imgui.GetStyle().FramePadding.x)
-	if imgui.Button("Reset") do stash^ = default
+	if imgui.Button("Reset") do value^ = default
 
 	if open {
-		imgui_inspect(inspector, stash)
+		imgui_inspect(inspector, value)
 		imgui.TreePop()
 	}
 }

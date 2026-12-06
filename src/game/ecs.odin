@@ -6,22 +6,17 @@ Kind :: enum {
 	// parts
 	Camera,
 	Transform,
-	Shape,
+	Primitive,
 	Light,
 
 	// stashes
-	Window,
-	Time,
-	Events,
+	Platform,
 	Renderer,
 	Ui,
-	Terrain,
-	Sky,
-	Blend,
-	March,
+	Settings,
 }
 
-PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Shape, .Light}
+PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Primitive, .Light}
 
 World :: ecs.World(Kind)
 Stuff :: ecs.Stuff(Kind)

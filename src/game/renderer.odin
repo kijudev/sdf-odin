@@ -11,39 +11,28 @@ SHADER_SRC :: "shaders/sdf.slang"
 MAX_PRIMITIVES :: 32
 MAX_LIGHTS :: 8
 
-Sdf_Primitive :: struct {
-	pos:    Vec3,
-	kind:   Shape_Kind,
-	params: Vec4,
-	rot:    Quat,
-	color:  Color,
-	_pad:   f32,
-}
-
-#assert(size_of(Sdf_Primitive) == 64)
-
-Gpu_Light :: struct {
+Light_Gpu :: struct {
 	pos_or_dir: Vec3,
 	kind:       Light_Kind,
 	color:      Color,
 	_pad:       f32,
 }
 
-#assert(size_of(Gpu_Light) == 32)
+#assert(size_of(Light_Gpu) == 32)
 
 Frag_Uniforms :: struct {
 	resolution:      Vec2,
 	time:            f32,
 	smooth_k:        f32,
-	camera:          Gpu_Camera,
-	terrain:         Terrain,
-	sky:             Sky,
-	march:           March,
+	camera:          Camera_Gpu,
+	terrain:         Terrain_Gpu,
+	sky:             Sky_Gpu,
+	march:           March_Gpu,
 	primitive_count: u32,
 	light_count:     u32,
 	_pad:            [2]f32,
-	primitives:      [MAX_PRIMITIVES]Sdf_Primitive,
-	lights:          [MAX_LIGHTS]Gpu_Light,
+	primitives:      [MAX_PRIMITIVES]Primitive_Gpu,
+	lights:          [MAX_LIGHTS]Light_Gpu,
 }
 
 Renderer :: struct {
@@ -117,13 +106,10 @@ renderer_reload_pipeline :: proc(r: ^Renderer) {
 renderer_draw :: proc(
 	r: ^Renderer,
 	time: f32,
-	camera: Gpu_Camera,
-	terrain: Terrain,
-	sky: Sky,
-	blend: Blend,
-	march: March,
-	primitives: []Sdf_Primitive,
-	lights: []Gpu_Light,
+	camera: Camera_Gpu,
+	settings: Settings,
+	primitives: []Primitive_Gpu,
+	lights: []Light_Gpu,
 ) {
 	cmd := sdl.AcquireGPUCommandBuffer(r.device)
 	if cmd == nil {
@@ -143,10 +129,10 @@ renderer_draw :: proc(
 			resolution = {f32(w), f32(h)},
 			time       = time,
 			camera     = camera,
-			terrain    = terrain,
-			sky        = sky,
-			march      = march,
-			smooth_k   = blend.smooth_k,
+			terrain    = terrain_gpu(settings.terrain),
+			sky        = sky_gpu(settings.sky),
+			march      = march_gpu(settings.march),
+			smooth_k   = settings.blend.smooth_k,
 		}
 
 		count := min(len(primitives), MAX_PRIMITIVES)
@@ -200,7 +186,7 @@ render_system :: proc(stuff: Stuff) {
 	if _, ok := ecs.query_iter(&camera_query); !ok do return
 
 	camera := ecs.get_part(&camera_query, .Camera, Camera)
-	gpu_camera := Gpu_Camera {
+	gpu_camera := Camera_Gpu {
 		pos          = ecs.get_part(&camera_query, .Transform, Transform).pos,
 		focal_length = camera.focal_length,
 		forward      = camera_forward(camera),
@@ -208,27 +194,22 @@ render_system :: proc(stuff: Stuff) {
 		up           = camera_up(camera),
 	}
 
-	primitives: [MAX_PRIMITIVES]Sdf_Primitive
+	primitives: [MAX_PRIMITIVES]Primitive_Gpu
 	primitive_count := 0
 
-	shape_query := ecs.query_make(stuff, {.Shape, .Transform}, {})
-	for _ in ecs.query_iter(&shape_query) {
+	primitive_query := ecs.query_make(stuff, {.Primitive, .Transform}, {})
+	for _ in ecs.query_iter(&primitive_query) {
 		if primitive_count == MAX_PRIMITIVES do break
 
-		shape := ecs.get_part(&shape_query, .Shape, Shape)
-		transform := ecs.get_part(&shape_query, .Transform, Transform)
-		primitives[primitive_count] = {
-			pos    = transform.pos,
-			kind   = shape.kind,
-			params = shape.params,
-			rot    = quat_normalize_or_identity(transform.rot),
-			color  = shape.color,
-		}
+		primitives[primitive_count] = primitive_gpu(
+			ecs.get_part(&primitive_query, .Transform, Transform),
+			ecs.get_part(&primitive_query, .Primitive, Primitive),
+		)
 
 		primitive_count += 1
 	}
 
-	lights: [MAX_LIGHTS]Gpu_Light
+	lights: [MAX_LIGHTS]Light_Gpu
 	light_count := 0
 
 	light_query := ecs.query_make(stuff, {.Light}, {})
@@ -257,12 +238,9 @@ render_system :: proc(stuff: Stuff) {
 
 	renderer_draw(
 		ecs.write_stash(stuff, .Renderer, Renderer),
-		ecs.get_stash(stuff, .Time, Time).t,
+		ecs.get_stash(stuff, .Platform, Platform).t,
 		gpu_camera,
-		ecs.get_stash(stuff, .Terrain, Terrain),
-		ecs.get_stash(stuff, .Sky, Sky),
-		ecs.get_stash(stuff, .Blend, Blend),
-		ecs.get_stash(stuff, .March, March),
+		ecs.get_stash(stuff, .Settings, Settings),
 		primitives[:primitive_count],
 		lights[:light_count],
 	)
