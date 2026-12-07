@@ -10,8 +10,6 @@ Terrain :: struct {
 	// Each octave's amplitude is multiplied by this. Higher = rougher terrain.
 	gain:             f32 `min:"0" max:"1"`,
 	octaves:          i32 `min:"1" max:"16"`,
-	clearing_radius:  f32 `min:"0"`,
-	clearing_falloff: f32 `min:"0"`,
 	grass:            Color,
 	rock:             Color,
 
@@ -27,8 +25,6 @@ TERRAIN_DEFAULT :: Terrain {
 	scale            = 0.05,
 	gain             = 0.55,
 	octaves          = 8,
-	clearing_radius  = 4,
-	clearing_falloff = 6,
 	grass            = {0.4, 0.4, 0.4},
 	rock             = {0.2, 0.17, 0.14},
 	rock_slope       = 0.7,
@@ -41,9 +37,6 @@ Terrain_Gpu :: struct {
 	scale:            f32,
 	gain:             f32,
 	octaves:          i32,
-	clearing_radius:  f32,
-	clearing_falloff: f32,
-	_pad:             [2]f32,
 	grass:            Color,
 	ground_height:    f32,
 	rock:             Color,
@@ -52,7 +45,7 @@ Terrain_Gpu :: struct {
 	snow_height:      f32,
 }
 
-#assert(size_of(Terrain_Gpu) == 80)
+#assert(size_of(Terrain_Gpu) == 64)
 
 terrain_gpu :: proc(t: Terrain) -> Terrain_Gpu {
 	return {
@@ -60,8 +53,6 @@ terrain_gpu :: proc(t: Terrain) -> Terrain_Gpu {
 		scale = t.scale,
 		gain = t.gain,
 		octaves = t.octaves,
-		clearing_radius = t.clearing_radius,
-		clearing_falloff = t.clearing_falloff,
 		grass = t.grass,
 		ground_height = t.ground_height,
 		rock = t.rock,

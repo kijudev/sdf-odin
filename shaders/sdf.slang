@@ -49,9 +49,6 @@ struct Terrain_Gpu
     float scale;
     float gain;
     int octaves;
-    float clearing_radius;
-    float clearing_falloff;
-    float2 _pad;
     float3 grass;
     float ground_height;
     float3 rock;
@@ -227,15 +224,20 @@ float value_noise(float2 x)
 static const float2x2 OCTAVE_ROTATION = float2x2(0.8, -0.6, 0.6, 0.8);
 
 // Noise stacked on itself, each octave has double the frequency and `gain` times
-// the amplitude of the previous one.
-float fbm(float2 p)
+// the amplitude of the previous one. The fractional part of `octaves` fades the
+// last one in, so octaves don't pop in and out as the camera moves.
+float fbm(float2 p, float octaves)
 {
     float sum = 0.0;
     float amp = 0.5;
 
     for (int i = 0; i < u.terrain.octaves; i++)
     {
-        sum += amp * value_noise(p);
+        float fade = saturate(octaves - float(i));
+
+        // Dropped octaves still add their average, so far terrain doesn't sink.
+        float n = fade > 0.0 ? value_noise(p) : 0.5;
+        sum += amp * lerp(0.5, n, fade);
         p = mul(OCTAVE_ROTATION, p) * 2.0;
         amp *= u.terrain.gain;
     }
@@ -243,15 +245,19 @@ float fbm(float2 p)
     return sum;
 }
 
-float terrain_height(float2 xz)
+// Octaves smaller than ~2 pixels at distance `t` can't be seen and only add
+// shimmer, so they are skipped. Gives level of detail for free.
+float terrain_octaves(float t)
+{
+    float pixel = 2.0 * t / (u.resolution.y * u.camera.focal_length);
+    float wavelength = 1.0 / u.terrain.scale;
+    return clamp(log2(wavelength / pixel), 1.0, float(u.terrain.octaves));
+}
+
+float terrain_height(float2 xz, float octaves)
 {
     Terrain_Gpu tr = u.terrain;
-    float h = tr.height * fbm(xz * tr.scale);
-
-    // Flat around the origin, so the shapes have somewhere to stand.
-    float mask = smoothstep(tr.clearing_radius, tr.clearing_radius + tr.clearing_falloff, length(xz));
-
-    return tr.ground_height + h * mask;
+    return tr.ground_height + tr.height * fbm(xz * tr.scale, octaves);
 }
 
 // Grass on flat ground, rock on steep slopes, snow up high.
@@ -278,7 +284,7 @@ struct Surface
     float terrain_weight;
 };
 
-Surface scene(float3 p)
+Surface scene(float3 p, float terrain_octaves)
 {
     Surface s = { 1e10, float3(0.0), false };
 
@@ -293,7 +299,7 @@ Surface scene(float3 p)
 
     // Height above the terrain is not a true distance - on a slope the surface is
     // closer to the side than straight down - so it is scaled down to stay safe.
-    float terrain = (p.y - terrain_height(p.xz)) * u.march.terrain_step;
+    float terrain = (p.y - terrain_height(p.xz, terrain_octaves)) * u.march.terrain_step;
     float2 r = smin(s.dist, terrain, u.smooth_k);
     s.dist = r.x;
     s.terrain_weight = r.y;
@@ -301,9 +307,9 @@ Surface scene(float3 p)
     return s;
 }
 
-float scene_distance(float3 p)
+float scene_distance(float3 p, float terrain_octaves)
 {
-    return scene(p).dist;
+    return scene(p, terrain_octaves).dist;
 }
 
 // >------------------------------------------------------------------ Rendering
@@ -316,7 +322,7 @@ float raymarch(float3 ro, float3 rd)
 
     for (int i = 0; i < u.march.max_steps && t < u.march.max_dist; i++)
     {
-        float d = scene_distance(ro + rd * t);
+        float d = scene_distance(ro + rd * t, terrain_octaves(t));
 
         // Far away a pixel covers more of the world, so a hit can be looser.
         if (d < u.march.surf_eps * t)
@@ -333,22 +339,23 @@ float3 calc_normal(float3 p, float t)
 {
     const float2 k = float2(1.0, -1.0);
     float e = u.march.normal_eps * max(t, 1.0);
+    float o = terrain_octaves(t);
 
-    return normalize(k.xyy * scene_distance(p + k.xyy * e) + k.yyx * scene_distance(p + k.yyx * e) +
-                     k.yxy * scene_distance(p + k.yxy * e) + k.xxx * scene_distance(p + k.xxx * e));
+    return normalize(k.xyy * scene_distance(p + k.xyy * e, o) + k.yyx * scene_distance(p + k.yyx * e, o) +
+                     k.yxy * scene_distance(p + k.yxy * e, o) + k.xxx * scene_distance(p + k.xxx * e, o));
 }
 
 // Marches towards the light. `d / t` is roughly the angle by which the ray missed
 // a surface, the closer the miss the darker the penumbra.
 // Returns 0 when fully in shadow, 1 when fully lit.
-float soft_shadow(float3 ro, float3 rd, float t_max)
+float soft_shadow(float3 ro, float3 rd, float t_max, float octaves)
 {
     float res = 1.0;
     float t = 0.0;
 
     for (int i = 0; i < u.march.shadow_steps && t < t_max; i++)
     {
-        float d = scene_distance(ro + rd * t);
+        float d = scene_distance(ro + rd * t, octaves);
         if (d < u.march.surf_eps)
             return 0.0;
 
@@ -383,7 +390,7 @@ float3 sky_color(float3 rd)
     return col;
 }
 
-float3 shade(float3 p, float3 n, float3 albedo)
+float3 shade(float3 p, float3 n, float3 albedo, float octaves)
 {
     // Light from the sky in the direction of the normal, so shadows get a blue
     // tint. Faces pointing down get less of it.
@@ -410,7 +417,7 @@ float3 shade(float3 p, float3 n, float3 albedo)
             continue;
 
         // Starting a bit off the surface, so the ray doesn't hit it right away.
-        float shadow = soft_shadow(p + n * 0.01, to_light, light_dist);
+        float shadow = soft_shadow(p + n * 0.01, to_light, light_dist, octaves);
         light += l.color * n_dot_l * attenuation * shadow;
     }
 
@@ -435,11 +442,12 @@ float4 fragment_main(Vertex_Output input) : SV_Target
     {
         float3 p = ro + rd * t;
         float3 n = calc_normal(p, t);
-        Surface s = scene(p);
+        float octaves = terrain_octaves(t);
+        Surface s = scene(p, octaves);
 
         // Terrain color depends on the normal, so it is picked here and not in `scene`.
         float3 albedo = lerp(s.color, terrain_color(p, n), s.terrain_weight);
-        col = shade(p, n, albedo);
+        col = shade(p, n, albedo, octaves);
 
         // Fog hides ~63% of the surface color at `fog_distance`.
         float fog = t / u.sky.fog_distance;
