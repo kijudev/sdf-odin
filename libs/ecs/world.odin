@@ -7,6 +7,11 @@ import "core:mem"
 
 // >-------------------------------------------------------- Constants and Types
 
+@(private = "file")
+DEPTH_KEY_DEPTH_SHIFT :: PART_SET_SLOT_BITS + THING_IDX_BITS
+
+#assert(DEPTH_KEY_DEPTH_SHIFT + 8 * size_of(Hierarchy_Depth) <= 64)
+
 /*
 Everything the ECS keeps: things, their parts and hierarchies, which parts were written, stashes,
 deferred commands and scheduled systems.
@@ -19,6 +24,7 @@ World :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	dirty_pool:     Dirty_Pool(K),
 	cmd_buffer:     Cmd_Buffer(K),
 	part_pool:      Part_Pool(K),
+	sort_pool:      Sort_Pool(K),
 	stash_pool:     Stash_Pool(K),
 	system_pool:    System_Pool(K),
 }
@@ -30,8 +36,8 @@ How to size and allocate a world. A zero field takes its default: the matching
 `static_allocator` gets everything sized here: the thing, archetype, stash and system pools, the
 set of every registered hierarchy and the bits of every dirty-tracked kind. It allocates only during setup, in `world_init` and the
 `register_*` procs, and frees only in `world_destroy`, so an arena fits.
-`dynamic_allocator` gets everything that grows with use: the part sets, the dirty lists and the
-command buffer. It
+`dynamic_allocator` gets everything that grows with use: the part sets and their sort buffers, the
+dirty lists and the command buffer. It
 allocates, resizes and frees during play.
 */
 World_Params :: struct {
@@ -84,6 +90,7 @@ world_init :: proc(world: ^World($K), params := World_Params{}) {
 	system_pool_init(&world.system_pool, params.system_capacity, params.static_allocator)
 
 	part_pool_init(&world.part_pool, params.dynamic_allocator)
+	sort_pool_init(&world.sort_pool, params.dynamic_allocator)
 	cmd_buffer_init(
 		&world.cmd_buffer,
 		params.cmd_capacity,
@@ -102,6 +109,7 @@ world_destroy :: proc(world: ^World($K)) {
 	dirty_pool_destroy(&world.dirty_pool)
 	cmd_buffer_destroy(&world.cmd_buffer)
 	part_pool_destroy(&world.part_pool)
+	sort_pool_destroy(&world.sort_pool)
 	stash_pool_destroy(&world.stash_pool)
 	system_pool_destroy(&world.system_pool)
 
@@ -146,6 +154,27 @@ world_register_part :: proc(
 /* See is_part_registered. */
 world_is_part_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return part_pool_is_registered(&world.part_pool, kind)
+}
+
+/* See register_sortable. */
+world_register_sortable :: proc(world: ^World($K), kind: K) {
+	fmt.assertf(
+		part_pool_is_registered(&world.part_pool, kind),
+		"Kind %v has to be registered as a part to sort it.",
+		kind,
+	)
+	sort_pool_register(&world.sort_pool, kind)
+}
+
+/* See is_sortable_registered. */
+world_is_sortable_registered :: proc(world: ^World($K), kind: K) -> bool {
+	return sort_pool_is_registered(&world.sort_pool, kind)
+}
+
+/* See is_sorted. */
+world_is_sorted :: proc(world: ^World($K), kind: K) -> bool {
+	sort_pool_assert_registered(&world.sort_pool, kind)
+	return world.part_pool.sets[kind].is_sorted
 }
 
 // >--------------------------------------------------------------- World Things
@@ -291,6 +320,47 @@ world_remove_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	return true
 }
 
+/* See sort_parts_by_key. */
+world_sort_parts_by_key :: proc(
+	world: ^World($K),
+	kind: K,
+	$T: typeid,
+	key: proc(part: T) -> $Key,
+) where intrinsics.type_is_ordered(Key) {
+	part_pool_assert_type(&world.part_pool, kind, T)
+	sort_pool_sort_by_key(&world.sort_pool, kind, &world.part_pool.sets[kind], T, key)
+}
+
+/* See sort_parts_by_depth. */
+world_sort_parts_by_depth :: proc(world: ^World($K), kind: K, hierarchy: K) {
+	part_pool_assert_registered(&world.part_pool, kind)
+	tree := hierarchy_pool_get_set(&world.hierarchy_pool, hierarchy)
+	hierarchy_set_assert_fresh(tree)
+
+	set := &world.part_pool.sets[kind]
+	things := part_set_get_things(set)
+	keys := sort_pool_get_keys(&world.sort_pool, kind, len(things))
+
+	// Depth, then thing idx, then the slot it came from.
+	max_depth: Hierarchy_Depth
+	for thing, slot in things {
+		depth, _ := hierarchy_set_depth(tree, thing)
+		max_depth = max(max_depth, depth)
+
+		keys[slot] =
+			u64(depth) << DEPTH_KEY_DEPTH_SHIFT | u64(thing.idx) << PART_SET_SLOT_BITS | u64(slot)
+	}
+
+	depth_bits := uint(8 * size_of(max_depth)) - uint(intrinsics.count_leading_zeros(max_depth))
+	sort_pool_sort_packed(&world.sort_pool, kind, set, DEPTH_KEY_DEPTH_SHIFT + depth_bits)
+}
+
+/* See sort_parts_by. */
+world_sort_parts_by :: proc(world: ^World($K), kind: K, $T: typeid, less: proc(a, b: T) -> bool) {
+	part_pool_assert_type(&world.part_pool, kind, T)
+	sort_pool_sort_by(&world.sort_pool, kind, &world.part_pool.sets[kind], T, less)
+}
+
 // >---------------------------------------------------------------- World Dirty
 
 /* See register_dirty. */
@@ -336,8 +406,16 @@ world_mark_stash_dirty :: proc(world: ^World($K), kind: K) {
 }
 
 /* See is_dirty. */
-world_is_stash_dirty :: proc(world: ^World($K), kind: K) -> bool {
-	return dirty_pool_get_stash(&world.dirty_pool, kind)^
+world_is_kind_dirty :: proc(world: ^World($K), kind: K) -> bool {
+	if stash_pool_is_registered(&world.stash_pool, kind) {
+		return dirty_pool_get_stash(&world.dirty_pool, kind)^
+	}
+
+	if hierarchy_pool_is_registered(&world.hierarchy_pool, kind) {
+		return hierarchy_set_is_dirty(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
+	}
+
+	return dirty_set_has_any(dirty_pool_get_set(&world.dirty_pool, kind))
 }
 
 /* See iter_dirty. */
@@ -516,17 +594,6 @@ world_get_subtree :: proc(world: ^World($K), kind: K, thing: Thing) -> []Thing {
 }
 
 /*
-Checks whether things were attached, detached or killed in the hierarchy of `kind` since its last
-rebuild.
-
-Asserts:
-- `kind` is a registered hierarchy.
-*/
-world_is_hierarchy_dirty :: proc(world: ^World($K), kind: K) -> bool {
-	return hierarchy_set_is_dirty(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
-}
-
-/*
 Flattens the hierarchy of `kind` into the order that `get_hierarchy_order`,
 `get_hierarchy_depths`, `get_hierarchy_ends`, `get_subtree` and `is_ancestor` read. Nothing calls
 it on its own, so call it wherever the main loop needs those to be up to date. See
@@ -541,18 +608,14 @@ world_rebuild_hierarchy :: proc(world: ^World($K), kind: K) {
 }
 
 /*
-Rebuilds every registered hierarchy that changed since its last rebuild, see
-`world_rebuild_hierarchy`.
+Rebuilds every registered hierarchy, see `world_rebuild_hierarchy`.
 
 Asserts:
 - No thing is deeper than HIERARCHY_MAX_DEPTH.
 */
 world_rebuild_hierarchies :: proc(world: ^World($K)) {
 	pool := &world.hierarchy_pool
-	for kind in pool.registered {
-		set := &pool.sets[kind]
-		if hierarchy_set_is_dirty(set) do hierarchy_set_rebuild(set)
-	}
+	for kind in pool.registered do hierarchy_set_rebuild(&pool.sets[kind])
 }
 
 // >------------------------------------------------------------- World Commands

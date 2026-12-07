@@ -16,6 +16,33 @@ register_part :: world_register_part
 is_part_registered :: world_is_part_registered
 
 /*
+Makes the part `kind` sortable with `sort_parts_by_key` and `sort_parts_by`. Nothing is allocated
+until the first sort, from then on it keeps a second copy of the parts and things, swapped in on
+every sort, plus the order and keys of the last one.
+
+Asserts:
+- `kind` is a registered part.
+- `kind` is not sortable yet.
+*/
+register_sortable :: world_register_sortable
+
+/* Checks whether the part `kind` is sortable. */
+is_sortable_registered :: world_is_sortable_registered
+
+/*
+Checks whether no part of `kind` moved since its last sort: nothing was added or removed, killed
+things included. Writing values doesn't count, check `is_dirty` for that when sorting by a value.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- the system declared `kind` in its reads or writes (stuff variant).
+*/
+is_sorted :: proc {
+	world_is_sorted,
+	stuff_is_sorted,
+}
+
+/*
 Registers `kind` as a stash of type `T`. The stash starts zeroed. `destroy` runs on it on reset
 and destroy.
 
@@ -201,7 +228,7 @@ get_part :: proc {
 Gets the thing's part, for writing. The query variants get it from the current thing.
 
 Returns nil if the thing doesn't have the part; the query variants never do (unchecked).
-The pointer is valid until a part of this kind is added to or removed from any thing. Marks the
+The pointer is valid until any part of this kind is added, removed or sorted. Marks the
 thing dirty if `kind` is tracked, see `register_dirty`. The mark happens here, writing through a
 pointer kept from earlier marks nothing.
 
@@ -222,7 +249,7 @@ write_part :: proc {
 Gets every part of this kind, packed, in the same order as `get_things`, for reading. Odin can't
 make the slice read-only, so writing through it is up to you, use `write_parts` for that.
 
-The slice is valid until a part of this kind is added to or removed from any thing.
+The slice is valid until any part of this kind is added, removed or sorted.
 
 Asserts:
 - `kind` is a registered part.
@@ -237,7 +264,7 @@ get_parts :: proc {
 /*
 Gets every part of this kind, packed, in the same order as `get_things`, for writing.
 
-The slice is valid until a part of this kind is added to or removed from any thing. Marks the
+The slice is valid until any part of this kind is added, removed or sorted. Marks the
 whole kind dirty if it is tracked, see `register_dirty`.
 
 Asserts:
@@ -313,7 +340,7 @@ write_parts_unchecked :: proc {
 /*
 Gets every thing that has this part, in the same order as `get_parts`.
 
-The slice is valid until a part of this kind is added to or removed from any thing.
+The slice is valid until any part of this kind is added, removed or sorted.
 
 Asserts:
 - `kind` is a registered part.
@@ -340,8 +367,8 @@ count_parts :: proc {
 Sets the thing's part to a copy of `part`, adding it or overwriting the one it has. Overwriting
 runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
 
-Returns the part in the world, or nil if the thing is dead. The pointer is valid until a part of
-this kind is added to or removed from any thing.
+Returns the part in the world, or nil if the thing is dead. The pointer is valid until any part of
+this kind is added, removed or sorted.
 
 Asserts:
 - `kind` is a registered part.
@@ -380,6 +407,57 @@ Asserts:
 remove_now :: proc {
 	world_remove_now,
 	stuff_remove_now,
+}
+
+/*
+Sorts the parts of `kind` by the key `key` gives for each, smallest first, so `get_parts`,
+`get_things` and a `query_make_ordered` on `kind` walk them in that order. Keys are computed once
+per part. The sort is not stable, but the same parts in the same order always sort the same way.
+It is a snapshot: adding a part appends it and removing one moves the last part into the hole.
+Values are only moved, so nothing is marked dirty.
+
+Invalidates every part pointer and slice of this kind, like adding or removing. Don't sort a kind
+while iterating it.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variant).
+*/
+sort_parts_by_key :: proc {
+	world_sort_parts_by_key,
+	stuff_sort_parts_by_key,
+}
+
+/*
+Sorts the parts of `kind` so `less` holds between every part and the ones after it, see
+`sort_parts_by_key`. `less` reads the parts in place, prefer `sort_parts_by_key` when the key is
+cheap to store.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variant).
+*/
+sort_parts_by :: proc {
+	world_sort_parts_by,
+	stuff_sort_parts_by,
+}
+
+/*
+Sorts the parts of `kind` by the depth of their thing in the hierarchy `hierarchy`, then by thing
+idx, see `sort_parts_by_key`. Things outside the hierarchy count as depth 0, like roots. A walk
+over the sorted parts visits every parent before its children, one depth after another. Costs a
+few linear passes of a radix sort.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- `hierarchy` is a registered hierarchy, rebuilt since its last change.
+- the system declared `kind` in its writes and `hierarchy` in its reads or writes (stuff variant).
+*/
+sort_parts_by_depth :: proc {
+	world_sort_parts_by_depth,
+	stuff_sort_parts_by_depth,
 }
 
 /*
@@ -556,13 +634,13 @@ iter_roots :: proc {
 }
 
 /*
-Checks whether `ancestor` is a strict ancestor of `thing`, as of the last rebuild of the
-hierarchy.
+Checks whether `ancestor` is a strict ancestor of `thing`, read from the order.
 
-Returns false if either thing is dead or wasn't in the hierarchy at the last rebuild.
+Returns false if either thing is dead or isn't in the hierarchy.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 is_ancestor :: proc {
@@ -571,14 +649,15 @@ is_ancestor :: proc {
 }
 
 /*
-Gets every thing in the hierarchy as of its last `world_rebuild_hierarchy`: each tree in
+Gets every thing in the hierarchy, as flattened by `world_rebuild_hierarchy`: each tree in
 pre-order, roots in the order they became roots. Parents come before their children and every
 subtree is a contiguous range, see `get_hierarchy_ends`.
 
-Things killed since the last rebuild are still in it. The slice is valid until the next rebuild.
+The slice is valid until the next rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_hierarchy_order :: proc {
@@ -593,6 +672,7 @@ The slice is valid until the next rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_hierarchy_depths :: proc {
@@ -608,6 +688,7 @@ The slice is valid until the next rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_hierarchy_ends :: proc {
@@ -618,11 +699,12 @@ get_hierarchy_ends :: proc {
 /*
 Gets the thing's subtree from `get_hierarchy_order`, starting with the thing itself.
 
-Returns nil if the thing is dead or wasn't in the hierarchy at the last rebuild. The slice is
-valid until the next rebuild.
+Returns nil if the thing is dead or isn't in the hierarchy. The slice is valid until the next
+rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_subtree :: proc {
@@ -650,20 +732,24 @@ mark_dirty :: proc {
 }
 
 /*
-Checks whether the thing's part, or the stash when no thing is given, was written since the last
-clear.
+Checks whether the thing's part was written since the last clear. Without a thing, it checks the
+whole kind, whatever its role:
+- a part: some thing was marked since the last `clear_dirty`. Can be true when the marked things
+  died or lost the part since, never false after a write.
+- a stash: it was written since the last `clear_dirty`.
+- a hierarchy: it changed since its last rebuild, which is what clears it.
 
-Returns false if the thing is dead or doesn't have the part (part variants only).
+Returns false if the thing is dead or doesn't have the part (thing variants only).
 
 Asserts:
-- `kind` is tracked, see `register_dirty`.
+- `kind` is tracked, see `register_dirty`, unless it is a hierarchy.
 - the system declared `kind` in its reads or writes (stuff variants).
 */
 is_dirty :: proc {
 	world_is_dirty,
 	stuff_is_dirty,
-	world_is_stash_dirty,
-	stuff_is_stash_dirty,
+	world_is_kind_dirty,
+	stuff_is_kind_dirty,
 }
 
 /*

@@ -171,6 +171,36 @@ stuff_remove_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	return world_remove_now(stuff.world, thing, kind)
 }
 
+/* See sort_parts_by_key. */
+stuff_sort_parts_by_key :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	$T: typeid,
+	key: proc(part: T) -> $Key,
+) where intrinsics.type_is_ordered(Key) {
+	stuff_assert_writes(stuff, kind)
+	world_sort_parts_by_key(stuff.world, kind, T, key)
+}
+
+/* See is_sorted. */
+stuff_is_sorted :: proc(stuff: Stuff($K), kind: K) -> bool {
+	stuff_assert_reads(stuff, kind)
+	return world_is_sorted(stuff.world, kind)
+}
+
+/* See sort_parts_by_depth. */
+stuff_sort_parts_by_depth :: proc(stuff: Stuff($K), kind: K, hierarchy: K) {
+	stuff_assert_writes(stuff, kind)
+	stuff_assert_reads(stuff, hierarchy)
+	world_sort_parts_by_depth(stuff.world, kind, hierarchy)
+}
+
+/* See sort_parts_by. */
+stuff_sort_parts_by :: proc(stuff: Stuff($K), kind: K, $T: typeid, less: proc(a, b: T) -> bool) {
+	stuff_assert_writes(stuff, kind)
+	world_sort_parts_by(stuff.world, kind, T, less)
+}
+
 /* See set_later. */
 stuff_set_later :: proc(
 	stuff: Stuff($K),
@@ -298,9 +328,9 @@ stuff_mark_stash_dirty :: proc(stuff: Stuff($K), kind: K) {
 }
 
 /* See is_dirty. */
-stuff_is_stash_dirty :: proc(stuff: Stuff($K), kind: K) -> bool {
+stuff_is_kind_dirty :: proc(stuff: Stuff($K), kind: K) -> bool {
 	stuff_assert_reads(stuff, kind)
-	return world_is_stash_dirty(stuff.world, kind)
+	return world_is_kind_dirty(stuff.world, kind)
 }
 
 /* See iter_dirty. */

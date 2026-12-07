@@ -28,8 +28,15 @@ PART_SET_PAGE_BITS :: 14
 PART_SET_PAGE_SIZE :: 1 << PART_SET_PAGE_BITS
 PART_SET_PAGE_COUNT :: THING_IDX_COUNT / PART_SET_PAGE_SIZE
 PART_SET_MAX_CAPACITY :: THING_IDX_COUNT
+/* The bits a dense slot takes, enough for PART_SET_MAX_CAPACITY. */
+PART_SET_SLOT_BITS :: THING_IDX_BITS
 
 #assert(PART_SET_PAGE_BITS <= THING_IDX_BITS)
+
+// >----------------------------------------------------------------------- Sort
+
+/* The alignment of the key scratch, so the most a sort key can be aligned to. */
+SORT_KEYS_ALIGN :: 64
 
 // >------------------------------------------------------------------ Archetype
 

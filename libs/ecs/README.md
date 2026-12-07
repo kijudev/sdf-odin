@@ -82,6 +82,24 @@ Parts are set with the untyped `set_raw` (`nil` zeroes the part); the typed `set
 the world, which checks the type first. There are no proc groups. To remove every part of a
 thing, the world walks its archetype and calls `remove_unchecked` on each kind.
 
+## Sorting
+
+`part_set_permute` reorders a set by a slot order: it gathers things and parts into the set's own
+spares, swaps them in and rewrites the indices. One copy per part; the spares are allocated by the
+first permute and cost a second copy of the parts.
+
+- `Sort_Pool($K)` keeps the per-kind scratch of kinds made sortable with `register_sortable`: the
+  slot order and the keys, grown on sort and kept.
+- `sort_parts_by_key` computes keys once and sorts `(key, slot)` pairs; `sort_parts_by` sorts
+  slots with `less` reading the parts in place. Unstable but deterministic.
+- `sort_pool_get_keys` + `sort_pool_sort_packed` sort by `u64` keys with the slot in the low
+  `PART_SET_SLOT_BITS` bits, through `radix_sort_keys`: 8-bit LSD passes, skipping digits that
+  never change. `sort_parts_by_depth` packs `depth << 40 | idx << 20 | slot`; things outside the
+  hierarchy count as depth 0, and parents end up before their children.
+- A sort is a snapshot: removes and inserts break the order. Use `query_make_ordered` to walk it.
+- `Part_Set.is_sorted`, read with `is_sorted`, is set by a permute and cleared by any insert of a
+  new part or remove. Overwrites don't touch it; combine with `is_dirty(kind)` for value sorts.
+
 # Stashes
 
 A stash is a single value that belongs to the world rather than to any thing: time, input, config.
@@ -116,7 +134,11 @@ thing is alive.
 - **The order**, a cache. `hierarchy_set_rebuild` walks the links and writes `order` (every tree in
   pre-order), `depths`, `ends` (one past each subtree, so a subtree is `order[i:ends[i]]`) and
   `pos` (thing idx to position). The walk needs no stack and no extra memory. Changing the links
-  only sets `is_dirty`; nothing rebuilds on its own.
+  only sets `is_dirty`; nothing rebuilds on its own, and every read of the order asserts that the
+  set isn't dirty. The link reads always work.
+
+`world_rebuild_hierarchy` and `world_rebuild_hierarchies` always rebuild; check
+`is_dirty(world, kind)` first to skip clean ones.
 
 A thing is in the hierarchy only while it has a parent or a child. Detaching a leaf, or leaving a
 root without children, drops it out, so the order holds exactly the things in a relationship.
@@ -136,6 +158,9 @@ asserts the kind is registered and hands out the set, and `hierarchy_pool_remove
 killed thing from every set.
 
 # Dirty Tracking
+
+`is_dirty(world, kind)` answers by role: a part kind is dirty when anything is marked, a stash by
+its flag, a hierarchy by its own flag until the next rebuild.
 
 `Dirty_Set` tracks which things were written since the last clear. It knows nothing about kinds or
 parts. It has two layers:
@@ -212,9 +237,9 @@ Sizes come in three kinds:
 - **Capacities set at init** are what a game tunes: things, stash bytes, systems. They are
   allocated during setup with `static_allocator` (in `world_init`, and in `register_hierarchy` for
   each hierarchy's set), never move and are freed in `world_destroy`, so an arena fits.
-- **Growing storage** is what scales with play: part sets and the command buffer. It uses
-  `dynamic_allocator`, which allocates, resizes and frees during play. Pointers into it are only
-  valid until the next change, as each proc documents.
+- **Growing storage** is what scales with play: part sets, their sort buffers and the command
+  buffer. It uses `dynamic_allocator`, which allocates, resizes and frees during play. Pointers
+  into it are only valid until the next change, as each proc documents.
 
 `K` is one enum for parts, stashes and hierarchies alike. A kind becomes a part when it is
 registered with `register_part`, a stash with `register_stash` and a hierarchy with
@@ -319,16 +344,17 @@ share a kind with `exclude`. `query.thing` is the current thing (nil once iterat
 `has`, `get_part`, `write_part` and `get_thing` take either type.
 
 `Query($K)`, from `query_make`, walks the smallest part set of `include`, picked in
-`query_make` and again in `query_refresh`, which also starts the iteration over. The part of that
+`query_make` and again in `query_reset`, which also starts the iteration over. The part of that
 set is read straight at its dense index, and when `include` is that one kind and `exclude` is
-empty, no archetype is checked at all.
+empty, no archetype is checked at all. `query_make_ordered(stuff, kind, include, exclude)` walks
+the set of `kind` instead, keeping its order (after a sort) through `query_reset`.
 
 `Hierarchy_Query($K)`, from `hierarchy_query_make(stuff, kind, include, exclude)`, walks the
 order of a hierarchy instead, so a parent always comes before its children, which is what
 propagating values down a tree needs. A thing in the hierarchy without the parts is skipped while
-its children are still visited, and a thing outside the hierarchy is never visited. The order is
-the one of the last rebuild: things killed since then are skipped (the order keeps full handles, so
-a reused slot is skipped too), and things attached since then show up after the next rebuild. Only
+its children are still visited, and a thing outside the hierarchy is never visited. Making or
+resetting it asserts that the hierarchy was rebuilt since its last change, so any attach, detach or
+kill in it has to be followed by a rebuild: in systems, use the `_later` procs. Only
 this type has `get_parent` and `hierarchy_query_get_parent_part` (read from the links),
 `hierarchy_query_get_depth` (from the order) and `hierarchy_query_skip_subtree`, which jumps past
 the current thing's descendants in O(1) using `ends`. Calling them on a plain query doesn't compile.
