@@ -10,6 +10,10 @@ Terrain :: struct {
 	// Each octave's amplitude is multiplied by this. Higher = rougher terrain.
 	gain:             f32 `min:"0" max:"1"`,
 	octaves:          i32 `min:"1" max:"16"`,
+
+	// Normals use more octaves than the shape, so lighting shows detail the
+	// raymarch doesn't have to pay for.
+	normal_octaves:   i32 `min:"1" max:"16"`,
 	grass:            Color,
 	rock:             Color,
 
@@ -24,7 +28,8 @@ TERRAIN_DEFAULT :: Terrain {
 	height           = 10,
 	scale            = 0.05,
 	gain             = 0.55,
-	octaves          = 8,
+	octaves          = 6,
+	normal_octaves   = 12,
 	grass            = {0.4, 0.4, 0.4},
 	rock             = {0.2, 0.17, 0.14},
 	rock_slope       = 0.7,
@@ -43,9 +48,11 @@ Terrain_Gpu :: struct {
 	rock_slope:       f32,
 	snow:             Color,
 	snow_height:      f32,
+	normal_octaves:   i32,
+	_pad:             [3]f32,
 }
 
-#assert(size_of(Terrain_Gpu) == 64)
+#assert(size_of(Terrain_Gpu) == 80)
 
 terrain_gpu :: proc(t: Terrain) -> Terrain_Gpu {
 	return {
@@ -59,5 +66,6 @@ terrain_gpu :: proc(t: Terrain) -> Terrain_Gpu {
 		rock_slope = t.rock_slope,
 		snow = t.snow,
 		snow_height = t.snow_height,
+		normal_octaves = t.normal_octaves,
 	}
 }

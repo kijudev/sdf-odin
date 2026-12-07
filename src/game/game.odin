@@ -58,7 +58,7 @@ destroy :: proc(world: ^World) {
 }
 
 spawn_initial_scene :: proc(stuff: Stuff) {
-	camera_spawn(stuff, {0, 1.5, 5}, {0, 0.5, 0})
+	camera_spawn(stuff, {0, 6, 5}, {0, 0.5, 0})
 
 	primitive_spawn(stuff, {-0.6, 0.5, 0}, {shape = Sphere{0.5}, color = {0.9, 0.3, 0.3}})
 	primitive_spawn(stuff, {0.6, 0.5, 0}, {shape = Sphere{0.5}, color = {0.3, 0.5, 0.9}})
@@ -76,7 +76,7 @@ spawn_initial_scene :: proc(stuff: Stuff) {
 
 	light_spawn(
 		stuff,
-		{0, 0.1, 1.2},
+		{0, 2, 1.2},
 		Light{kind = .Point, color = {1.0, 0.5, 0.2}, intensity = 2.0},
 	)
 }

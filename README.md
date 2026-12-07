@@ -2,7 +2,7 @@
 
 A real-time signed distance field renderer written in [Odin](https://odin-lang.org), using the SDL3 GPU API and [Slang](https://shader-slang.org) shaders.
 
-![Blended SDF shapes lit by colored point lights](./assets/screenshots/balls-and-moutains.png)
+![Blended SDF shapes lit by colored point lights](./assets/screenshots/life-on-mars.png)
 
 Every shape is a distance function, ray marched per pixel in one fullscreen pass. Shapes that come close melt into each other, colors included.
 

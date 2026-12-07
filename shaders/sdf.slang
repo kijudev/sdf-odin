@@ -55,6 +55,10 @@ struct Terrain_Gpu
     float rock_slope;
     float3 snow;
     float snow_height;
+    int normal_octaves;
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 
 struct Sky_Gpu
@@ -231,7 +235,7 @@ float fbm(float2 p, float octaves)
     float sum = 0.0;
     float amp = 0.5;
 
-    for (int i = 0; i < u.terrain.octaves; i++)
+    for (int i = 0; i < max(u.terrain.octaves, u.terrain.normal_octaves); i++)
     {
         float fade = saturate(octaves - float(i));
 
@@ -247,11 +251,11 @@ float fbm(float2 p, float octaves)
 
 // Octaves smaller than ~2 pixels at distance `t` can't be seen and only add
 // shimmer, so they are skipped. Gives level of detail for free.
-float terrain_octaves(float t)
+float terrain_octaves(float t, int max_octaves)
 {
     float pixel = 2.0 * t / (u.resolution.y * u.camera.focal_length);
     float wavelength = 1.0 / u.terrain.scale;
-    return clamp(log2(wavelength / pixel), 1.0, float(u.terrain.octaves));
+    return clamp(log2(wavelength / pixel), 1.0, float(max_octaves));
 }
 
 float terrain_height(float2 xz, float octaves)
@@ -315,14 +319,15 @@ float scene_distance(float3 p, float terrain_octaves)
 // >------------------------------------------------------------------ Rendering
 
 // Sphere tracing - step forward by the distance to the nearest surface, which is
-// always safe. Returns the distance along the ray or -1 on a miss.
+// always safe. Returns the distance along the ray, -1 on a miss, or 0 when the
+// camera starts inside a surface.
 float raymarch(float3 ro, float3 rd)
 {
     float t = 0.0;
 
     for (int i = 0; i < u.march.max_steps && t < u.march.max_dist; i++)
     {
-        float d = scene_distance(ro + rd * t, terrain_octaves(t));
+        float d = scene_distance(ro + rd * t, terrain_octaves(t, u.terrain.octaves));
 
         // Far away a pixel covers more of the world, so a hit can be looser.
         if (d < u.march.surf_eps * t)
@@ -335,14 +340,26 @@ float raymarch(float3 ro, float3 rd)
 
 // The normal is the gradient of the distance. Tetrahedron trick: 4 samples, not 6.
 // Spacing grows with distance, so far terrain doesn't shimmer.
-float3 calc_normal(float3 p, float t)
+float3 calc_normal(float3 p, float t, float o)
 {
     const float2 k = float2(1.0, -1.0);
     float e = u.march.normal_eps * max(t, 1.0);
-    float o = terrain_octaves(t);
 
     return normalize(k.xyy * scene_distance(p + k.xyy * e, o) + k.yyx * scene_distance(p + k.yyx * e, o) +
                      k.yxy * scene_distance(p + k.yxy * e, o) + k.xxx * scene_distance(p + k.xxx * e, o));
+}
+
+// Normal of the height field alone, with detail the march never sees. Kept out of
+// `calc_normal`, because where the terrain blends with a primitive the detailed
+// surface no longer passes through the hit point and the gradient flips.
+float3 terrain_normal(float2 xz, float t)
+{
+    float e = u.march.normal_eps * max(t, 1.0);
+    float o = terrain_octaves(t, u.terrain.normal_octaves);
+    float2 dx = float2(e, 0.0);
+
+    return normalize(float3(terrain_height(xz - dx.xy, o) - terrain_height(xz + dx.xy, o), 2.0 * e,
+                            terrain_height(xz - dx.yx, o) - terrain_height(xz + dx.yx, o)));
 }
 
 // Marches towards the light. `d / t` is roughly the angle by which the ray missed
@@ -438,12 +455,16 @@ float4 fragment_main(Vertex_Output input) : SV_Target
     float3 col = sky;
 
     float t = raymarch(ro, rd);
-    if (t > 0.0)
+    if (t == 0.0)
+    {
+        col = float3(0.0);
+    }
+    else if (t > 0.0)
     {
         float3 p = ro + rd * t;
-        float3 n = calc_normal(p, t);
-        float octaves = terrain_octaves(t);
+        float octaves = terrain_octaves(t, u.terrain.octaves);
         Surface s = scene(p, octaves);
+        float3 n = normalize(lerp(calc_normal(p, t, octaves), terrain_normal(p.xz, t), s.terrain_weight));
 
         // Terrain color depends on the normal, so it is picked here and not in `scene`.
         float3 albedo = lerp(s.color, terrain_color(p, n), s.terrain_weight);
