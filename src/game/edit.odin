@@ -47,26 +47,34 @@ Edit_Op :: enum u32 {
 // One step of the scene. Edits apply one after another, sorted by `order` and then by
 // spawn order, so a Subtract only cuts what came before it.
 Edit :: struct {
-	primitive:   Primitive,
-	op:          Edit_Op,
+	primitive:         Primitive,
+	op:                Edit_Op,
 
 	// How far apart the surfaces start to blend, 0 is a hard edge.
-	k:           f32,
-	order:       i32,
+	k:                 f32,
+	order:             i32,
 
 	// Terrain has its own colors, this one only shows where it cuts.
-	color:       Color,
+	color:             Color,
 
 	// Color where the edit meets the surface, 0 is the color of what was there and 1 is
 	// `color`.
-	color_blend: f32,
+	color_blend:       f32,
+
+	// How much noise darkens `color`, and how many noise cells fit in one unit.
+	color_noise:       f32,
+	color_noise_scale: f32,
+
+	// How far noise turns the hue of `color` either way, 1 is half a turn.
+	color_hue:         f32,
 }
 
 EDIT_DEFAULT :: Edit {
-	primitive   = Sphere{radius = 0.5},
-	k           = 0.1,
-	color       = {0.8, 0.8, 0.8},
-	color_blend = 1,
+	primitive         = Sphere{radius = 0.5},
+	k                 = 0.1,
+	color             = {0.8, 0.8, 0.8},
+	color_blend       = 1,
+	color_noise_scale = 4,
 }
 
 // Must match the KIND_* constants in the shader.
@@ -81,34 +89,41 @@ Primitive_Kind_Gpu :: enum u32 {
 
 // Params per kind are listed next to the shader's Edit_Gpu.
 Edit_Gpu :: struct {
-	pos:         Vec3,
-	kind:        Primitive_Kind_Gpu,
-	params:      Vec4,
-	rot:         Quat,
-	color:       Color,
+	pos:               Vec3,
+	kind:              Primitive_Kind_Gpu,
+	params:            Vec4,
+	rot:               Quat,
+	color:             Color,
 
 	// Radius of a sphere around `pos` that holds the whole primitive.
-	bound:       f32,
-	op:          Edit_Op,
-	k:           f32,
+	bound:             f32,
+	op:                Edit_Op,
+	k:                 f32,
 
 	// Index into the terrain patches, terrain only.
-	patch:       u32,
-	color_blend: f32,
+	patch:             u32,
+	color_blend:       f32,
+	color_noise:       f32,
+	color_noise_scale: f32,
+	color_hue:         f32,
+	_pad:              f32,
 }
 
-#assert(size_of(Edit_Gpu) == 80)
+#assert(size_of(Edit_Gpu) == 96)
 
 edit_gpu :: proc(transform: Transform, edit: Edit, patch: u32 = 0) -> Edit_Gpu {
 	gpu := Edit_Gpu {
-		pos         = transform.pos,
-		rot         = quat_normalize_or_identity(transform.rot),
-		color       = edit.color,
-		bound       = primitive_bound_radius(edit.primitive),
-		op          = edit.op,
-		k           = edit.k,
-		patch       = patch,
-		color_blend = edit.color_blend,
+		pos               = transform.pos,
+		rot               = quat_normalize_or_identity(transform.rot),
+		color             = edit.color,
+		bound             = primitive_bound_radius(edit.primitive),
+		op                = edit.op,
+		k                 = edit.k,
+		patch             = patch,
+		color_blend       = edit.color_blend,
+		color_noise       = edit.color_noise,
+		color_noise_scale = edit.color_noise_scale,
+		color_hue         = edit.color_hue,
 	}
 
 	switch s in edit.primitive {

@@ -1,33 +1,7 @@
 import common;
+import noise;
 import primitive;
 import uniforms;
-
-// Random value in [0, 1] for integer grid coordinates. Integer math gives the
-// same result on every GPU, unlike `sin` hashes.
-float hash(int2 c, uint seed)
-{
-    uint2 q = uint2(c) * uint2(1597334673u, 3812015801u);
-    uint n = (q.x ^ q.y ^ (seed * 2654435769u)) * 1597334673u;
-    return float(n) * (1.0 / 4294967295.0);
-}
-
-// Smooth random value in [0, 1] - random values at grid corners, blended.
-float value_noise(float2 x, uint seed)
-{
-    float2 i = floor(x);
-    float2 f = x - i;
-
-    // Quintic curve has zero slope at cell edges, so the grid doesn't show.
-    float2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-
-    int2 c = int2(i);
-    float a = hash(c, seed);
-    float b = hash(c + int2(1, 0), seed);
-    float d = hash(c + int2(0, 1), seed);
-    float e = hash(c + int2(1, 1), seed);
-
-    return lerp(lerp(a, b, w.x), lerp(d, e, w.x), w.y);
-}
 
 // Rotating each octave keeps them from lining up on the same grid.
 static const float2x2 OCTAVE_ROTATION = float2x2(0.8, -0.6, 0.6, 0.8);

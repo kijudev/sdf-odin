@@ -30,6 +30,10 @@ struct Edit_Gpu
     float k;
     uint patch;
     float color_blend;
+    float color_noise;
+    float color_noise_scale;
+    float color_hue;
+    float _pad0;
 };
 
 static const uint LIGHT_DIRECTIONAL = 0;

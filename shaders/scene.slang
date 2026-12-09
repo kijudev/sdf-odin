@@ -1,5 +1,6 @@
 import common;
 import edit;
+import noise;
 import uniforms;
 
 struct Surface
@@ -17,6 +18,33 @@ struct Surface
     // The patch that makes up most of the terrain here, its normal and colors are used.
     uint terrain_patch;
 };
+
+// Turns the hue by rotating the color around the gray axis, which keeps its brightness
+// roughly the same. `angle` is in radians.
+float3 hue_rotate(float3 c, float angle)
+{
+    const float3 k = float3(0.57735, 0.57735, 0.57735);
+    float cs = cos(angle);
+    return c * cs + cross(k, c) * sin(angle) + k * dot(k, c) * (1.0 - cs);
+}
+
+// The edit's color darkened and hue shifted by noise, in local space so it moves with the
+// edit. Only shading reads colors, so the march never pays for the noise.
+float3 edit_color(float3 p, Edit_Gpu e, float pixel)
+{
+    if (e.color_noise <= 0.0 && e.color_hue <= 0.0)
+        return e.color;
+
+    float3 q = to_local(p, e.pos, e.rot) * e.color_noise_scale;
+    float octaves = log2(1.0 / (e.color_noise_scale * pixel));
+
+    // The offset gives the hue its own pattern, apart from the darkening.
+    float shade = fbm3(q, octaves);
+    float hue = fbm3(q + 31.7, octaves);
+
+    float3 c = hue_rotate(e.color, (hue - 0.5) * e.color_hue * 6.2831853);
+    return saturate(c) * lerp(1.0 - e.color_noise, 1.0, shade);
+}
 
 // Applies the edits in order. `pixel` is the world size of a pixel at `p`, for the
 // terrain's level of detail.
@@ -61,7 +89,7 @@ Surface scene(float3 p, float pixel)
         float paint = s.dist >= 1e10 ? r.y : r.y * e.color_blend;
 
         s.dist = r.x;
-        s.color = lerp(s.color, e.color, paint);
+        s.color = lerp(s.color, edit_color(p, e, pixel), paint);
         s.terrain_weight = lerp(s.terrain_weight, terrain, terrain > 0.0 ? r.y : paint);
         s.terrain_normal_weight = lerp(s.terrain_normal_weight, terrain, r.y);
         if (terrain > 0.0 && r.y > 0.5)

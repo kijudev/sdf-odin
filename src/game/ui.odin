@@ -526,6 +526,9 @@ inspect_edit :: proc(e: ^Edit) {
 	imgui.DragInt("order", &e.order, 0.1)
 	color("color", &e.color)
 	slider("color_blend", &e.color_blend, 0, 1)
+	slider("color_noise", &e.color_noise, 0, 1)
+	drag("color_noise_scale", &e.color_noise_scale, 0)
+	slider("color_hue", &e.color_hue, 0, 1)
 }
 
 @(private = "file")
