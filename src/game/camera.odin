@@ -207,52 +207,43 @@ camera_pick_system :: proc(stuff: Stuff) {
 	}
 }
 
-// The nearest primitive whose bounding sphere the ray hits, else the nearest terrain patch
-// whose bounding box it hits. Patch boxes reach up to the highest possible peak, so they
-// would cover primitives standing in a valley. Nil when it hits nothing.
+// The nearest edit whose bounds the ray hits, a sphere for primitives and a box for terrain.
+// Primitives win over terrain, because a patch's box reaches up to the highest possible peak
+// and would cover primitives standing in a valley. Nil when it hits nothing.
 @(private = "file")
 pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
-	best_t := max(f32)
-	query := ecs.query_make(stuff, {.Transform, .Primitive}, {})
+	primitive_t, terrain_t := max(f32), max(f32)
+	primitive_thing, terrain_thing: Thing
+	query := ecs.query_make(stuff, {.Transform, .Edit}, {})
 
 	for candidate in ecs.query_iter(&query) {
-		center := ecs.get_part(&query, .Transform, Transform).pos
-		radius := shape_bound_radius(ecs.get_part(&query, .Primitive, Primitive).shape)
+		transform := ecs.get_part(&query, .Transform, Transform)
+		primitive := ecs.get_part(&query, .Edit, Edit).primitive
 
-		oc := ro - center
-		b := linalg.dot(oc, rd)
-		disc := b * b - linalg.dot(oc, oc) + radius * radius
-		if disc < 0 do continue
-
-		t := -b - math.sqrt(disc)
-		if t > 0 && t < best_t {
-			best_t = t
-			thing = candidate
-		}
-	}
-
-	if thing == {} {
-		patch_query := ecs.query_make(stuff, {.Transform, .Terrain_Patch}, {})
-
-		for candidate in ecs.query_iter(&patch_query) {
-			transform := ecs.get_part(&patch_query, .Transform, Transform)
-			center, half_extents := terrain_patch_bounds(
-				ecs.get_part(&patch_query, .Terrain_Patch, Terrain_Patch),
-			)
+		if patch, is_terrain := primitive.(Terrain_Patch); is_terrain {
+			center, half_extents := terrain_patch_bounds(patch)
 
 			inv := linalg.quaternion_inverse(quat_normalize_or_identity(transform.rot))
 			local_ro := linalg.quaternion128_mul_vector3(inv, ro - transform.pos) - center
 			local_rd := linalg.quaternion128_mul_vector3(inv, rd)
 
 			t, ok := ray_box(local_ro, local_rd, half_extents)
-			if ok && t < best_t {
-				best_t = t
-				thing = candidate
-			}
+			if ok && t < terrain_t do terrain_t, terrain_thing = t, candidate
+			continue
 		}
+
+		radius := primitive_bound_radius(primitive)
+		oc := ro - transform.pos
+		b := linalg.dot(oc, rd)
+		disc := b * b - linalg.dot(oc, oc) + radius * radius
+		if disc < 0 do continue
+
+		t := -b - math.sqrt(disc)
+		if t > 0 && t < primitive_t do primitive_t, primitive_thing = t, candidate
 	}
 
-	if thing != {} do hit = ro + rd * best_t
+	if primitive_thing != {} do return primitive_thing, ro + rd * primitive_t
+	if terrain_thing != {} do return terrain_thing, ro + rd * terrain_t
 	return
 }
 

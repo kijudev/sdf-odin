@@ -225,12 +225,11 @@ ui_system :: proc(stuff: Stuff) {
 		settings := ecs.write_stash(stuff, .Settings, Settings)
 		ui_inspect_section("Sky", &settings.sky, SKY_DEFAULT, inspect_sky)
 		ui_inspect_section("March", &settings.march, MARCH_DEFAULT, inspect_march)
-		ui_inspect_section("Blend", &settings.blend, BLEND_DEFAULT, inspect_blend)
 
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") {
 			thing := ecs.spawn(stuff)
-			ecs.set_later(stuff, thing, .Transform, TRANSFORM_DEFAULT)
+			ecs.set_later(stuff, thing, .Transform, Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY})
 			ui.selected = thing
 		}
 
@@ -238,7 +237,7 @@ ui_system :: proc(stuff: Stuff) {
 			label := fmt.ctprintf("%s###%d:%d", thing_label(stuff, thing), thing.idx, thing.gen)
 			if !imgui.TreeNodeEx(label, {.SpanAvailWidth, .FramePadding}) do continue
 
-			ui_inspect_parts(stuff, thing)
+			ui_inspect_parts(ui, stuff, thing)
 			imgui.TreePop()
 		}
 	}
@@ -250,7 +249,7 @@ ui_system :: proc(stuff: Stuff) {
 		title := fmt.ctprintf("%s###selected", thing_label(stuff, ui.selected))
 
 		imgui.SetNextWindowPos({320, 10}, .FirstUseEver)
-		if imgui.Begin(title, &open) do ui_inspect_parts(stuff, ui.selected)
+		if imgui.Begin(title, &open) do ui_inspect_parts(ui, stuff, ui.selected)
 		imgui.End()
 
 		if !open do ui.selected = {}
@@ -269,7 +268,11 @@ ui_controls :: proc(gizmo: Gizmo) {
 
 	imgui.TextDisabled("Gizmo")
 	imgui.SameLine()
-	imgui.Text("%s, %s", modes[gizmo.mode], gizmo.mode == .Scale || gizmo.local ? "local" : "world")
+	imgui.Text(
+		"%s, %s",
+		modes[gizmo.mode],
+		gizmo.mode == .Scale || gizmo.local ? "local" : "world",
+	)
 
 	rows := [?][2]cstring {
 		{"LMB", "Select, drag handle"},
@@ -314,22 +317,21 @@ all_things :: proc(stuff: Stuff) -> []Thing {
 @(private = "file")
 thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 	light, is_light := ecs.get_part(stuff, thing, .Light, Light)
+	edit, is_edit := ecs.get_part(stuff, thing, .Edit, Edit)
 
-	kind := "Thing"
+	kind: cstring = "Thing"
 	if ecs.has(stuff, thing, .Camera) do kind = "Camera"
 	else if is_light do kind = light.kind == .Directional ? "Sun" : "Light"
-	else if ecs.has(stuff, thing, .Primitive) do kind = "Primitive"
-	else if ecs.has(stuff, thing, .Terrain_Patch) do kind = "Terrain patch"
+	else if is_edit do kind = PRIMITIVE_NAMES[primitive_index(edit.primitive)]
 
 	return fmt.ctprintf("%s #%d gen %d", kind, thing.idx, thing.gen)
 }
 
 @(private = "file")
-ui_inspect_parts :: proc(stuff: Stuff, thing: Thing) {
+ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	ui_inspect_part(stuff, thing, .Transform, Transform, inspect_transform)
 	ui_inspect_part(stuff, thing, .Camera, Camera, inspect_camera)
-	ui_inspect_part(stuff, thing, .Primitive, Primitive, inspect_primitive)
-	ui_inspect_part(stuff, thing, .Terrain_Patch, Terrain_Patch, inspect_terrain_patch)
+	ui_inspect_part(stuff, thing, .Edit, Edit, inspect_edit)
 	ui_inspect_part(stuff, thing, .Light, Light, inspect_light)
 
 	missing: bit_set[Kind]
@@ -345,20 +347,49 @@ ui_inspect_parts :: proc(stuff: Stuff, thing: Thing) {
 	}
 	imgui.EndDisabled()
 
+	// A second camera would never be drawn, only the first one is.
+	imgui.BeginDisabled(ecs.has(stuff, thing, .Camera))
+	if imgui.Button("Duplicate") do ui.selected = thing_duplicate(stuff, thing)
+	imgui.EndDisabled()
+
+	imgui.SameLine()
 	if imgui.Button("Destroy") do ecs.kill_later(stuff, thing)
 }
+
+// Copies every part, the copy stays in the same place.
+@(private = "file")
+thing_duplicate :: proc(stuff: Stuff, thing: Thing) -> Thing {
+	dup := ecs.spawn(stuff)
+
+	if t, ok := ecs.get_part(stuff, thing, .Transform, Transform); ok do ecs.set_later(stuff, dup, .Transform, t)
+	if e, ok := ecs.get_part(stuff, thing, .Edit, Edit); ok do ecs.set_later(stuff, dup, .Edit, e)
+	if l, ok := ecs.get_part(stuff, thing, .Light, Light); ok do ecs.set_later(stuff, dup, .Light, l)
+
+	return dup
+}
+
+// In front of the first camera, so a new thing is in view instead of around the camera.
+@(private = "file")
+spawn_pos :: proc(stuff: Stuff) -> Vec3 {
+	query := ecs.query_make(stuff, {.Camera, .Transform}, {})
+	if _, ok := ecs.query_iter(&query); !ok do return {}
+
+	camera := ecs.get_part(&query, .Camera, Camera)
+	return ecs.get_part(&query, .Transform, Transform).pos + camera_forward(camera) * SPAWN_DISTANCE
+}
+
+@(private = "file")
+SPAWN_DISTANCE :: 3
 
 @(private = "file")
 part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
 	#partial switch kind {
 	case .Transform:
-		ecs.set_later(stuff, thing, .Transform, TRANSFORM_DEFAULT)
+		ecs.set_later(stuff, thing, .Transform, Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY})
 	case .Camera:
 		ecs.set_later(stuff, thing, .Camera, CAMERA_DEFAULT)
-	case .Primitive:
-		ecs.set_later(stuff, thing, .Primitive, PRIMITIVE_DEFAULT)
-	case .Terrain_Patch:
-		ecs.set_later(stuff, thing, .Terrain_Patch, TERRAIN_PATCH_DEFAULT)
+	case .Edit:
+		ecs.set_later(stuff, thing, .Edit, EDIT_DEFAULT)
 	case .Light:
 		ecs.set_later(stuff, thing, .Light, LIGHT_DEFAULT)
 	}
@@ -382,13 +413,7 @@ ui_inspect_section :: proc(label: cstring, value: ^$T, default: T, inspect: proc
 }
 
 @(private = "file")
-ui_inspect_part :: proc(
-	stuff: Stuff,
-	thing: Thing,
-	kind: Kind,
-	$T: typeid,
-	inspect: proc(_: ^T),
-) {
+ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, inspect: proc(_: ^T)) {
 	part := ecs.write_part(stuff, thing, kind, T)
 	if part == nil do return
 
@@ -429,39 +454,49 @@ inspect_camera :: proc(c: ^Camera) {
 }
 
 @(private = "file")
-inspect_primitive :: proc(p: ^Primitive) {
-	names := [?]cstring{"Sphere", "Box", "Torus", "Capsule", "Cylinder"}
-	defaults := [?]Shape {
+PRIMITIVE_NAMES := [?]cstring{"Sphere", "Box", "Torus", "Capsule", "Cylinder", "Terrain patch"}
+
+@(private = "file")
+primitive_index :: proc(primitive: Primitive) -> int {
+	switch _ in primitive {
+	case Sphere:
+		return 0
+	case Box:
+		return 1
+	case Torus:
+		return 2
+	case Capsule:
+		return 3
+	case Cylinder:
+		return 4
+	case Terrain_Patch:
+		return 5
+	}
+
+	return 0
+}
+
+@(private = "file")
+inspect_edit :: proc(e: ^Edit) {
+	defaults := [len(PRIMITIVE_NAMES)]Primitive {
 		Sphere{0.5},
 		Box{{0.5, 0.5, 0.5}},
 		Torus{0.5, 0.15},
 		Capsule{0.5, 0.25},
 		Cylinder{0.5, 0.25},
+		TERRAIN_PATCH_DEFAULT,
 	}
 
-	index: int
-	switch _ in p.shape {
-	case Sphere:
-		index = 0
-	case Box:
-		index = 1
-	case Torus:
-		index = 2
-	case Capsule:
-		index = 3
-	case Cylinder:
-		index = 4
-	}
-
-	if imgui.BeginCombo("shape", names[index]) {
-		for name, i in names {
-			if imgui.Selectable(name, i == index) && i != index do p.shape = defaults[i]
+	index := primitive_index(e.primitive)
+	if imgui.BeginCombo("primitive", PRIMITIVE_NAMES[index]) {
+		for name, i in PRIMITIVE_NAMES {
+			if imgui.Selectable(name, i == index) && i != index do e.primitive = defaults[i]
 		}
 		imgui.EndCombo()
 	}
 
 	imgui.Indent()
-	switch &s in p.shape {
+	switch &s in e.primitive {
 	case Sphere:
 		drag("radius", &s.radius, 0)
 	case Box:
@@ -475,10 +510,22 @@ inspect_primitive :: proc(p: ^Primitive) {
 	case Cylinder:
 		drag("half_height", &s.half_height, 0)
 		drag("radius", &s.radius, 0)
+	case Terrain_Patch:
+		inspect_terrain_patch(&s)
 	}
 	imgui.Unindent()
 
-	color("color", &p.color)
+	if imgui.BeginCombo("op", fmt.ctprintf("%v", e.op)) {
+		for op in Edit_Op {
+			if imgui.Selectable(fmt.ctprintf("%v", op), op == e.op) do e.op = op
+		}
+		imgui.EndCombo()
+	}
+
+	slider("k", &e.k, 0, 1)
+	imgui.DragInt("order", &e.order, 0.1)
+	color("color", &e.color)
+	slider("color_blend", &e.color_blend, 0, 1)
 }
 
 @(private = "file")
@@ -491,6 +538,7 @@ inspect_terrain_patch :: proc(t: ^Terrain_Patch) {
 	slider("gain", &t.gain, 0, 1)
 	imgui.SliderInt("octaves", &t.octaves, 1, 16)
 	imgui.SliderInt("normal_octaves", &t.normal_octaves, 1, 16)
+	slider("lod_pixels", &t.lod_pixels, 0.25, 8)
 	imgui.DragScalar("seed", .U32, &t.seed, 0.2)
 	color("grass", &t.grass)
 	color("rock", &t.rock)
@@ -533,11 +581,6 @@ inspect_march :: proc(m: ^March) {
 	imgui.SliderInt("shadow_steps", &m.shadow_steps, 1, 512)
 	slider("shadow_k", &m.shadow_k, 1, 64)
 	slider("normal_eps", &m.normal_eps, 0.0001, 0.01, "%.4f")
-}
-
-@(private = "file")
-inspect_blend :: proc(b: ^Blend) {
-	slider("smooth_k", &b.smooth_k, 0.001, 1)
 }
 
 // >------------------------------------------------------------------ Internals

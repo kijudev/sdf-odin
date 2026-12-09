@@ -30,13 +30,14 @@ float sdf_cylinder(float3 p, float h, float r)
     return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
 }
 
-float sdf_primitive(float3 p, Primitive_Gpu prim)
+// Every kind but terrain.
+float sdf_primitive(float3 p, Edit_Gpu e)
 {
     // Rotations preserve distance, so the inverse-rotated point gives an exact SDF.
-    float3 q = to_local(p, prim.pos, prim.rot);
-    float4 a = prim.params;
+    float3 q = to_local(p, e.pos, e.rot);
+    float4 a = e.params;
 
-    switch (prim.kind)
+    switch (e.kind)
     {
     case KIND_SPHERE:
         return sdf_sphere(q, a.x);

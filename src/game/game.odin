@@ -8,8 +8,7 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 
 	ecs.world_register_part(world, .Camera, Camera)
 	ecs.world_register_part(world, .Transform, Transform)
-	ecs.world_register_part(world, .Primitive, Primitive)
-	ecs.world_register_part(world, .Terrain_Patch, Terrain_Patch)
+	ecs.world_register_part(world, .Edit, Edit)
 	ecs.world_register_part(world, .Light, Light)
 
 	ecs.world_register_stash(world, .Platform, Platform, proc(stash: rawptr) {
@@ -57,10 +56,10 @@ destroy :: proc(world: ^World) {
 spawn_initial_scene :: proc(stuff: Stuff) {
 	camera_spawn(stuff, {0, 6, 5}, {0, 0.5, 0})
 
-	terrain_patch_spawn(stuff, {}, TERRAIN_PATCH_DEFAULT)
+	edit_spawn(stuff, {}, {primitive = TERRAIN_PATCH_DEFAULT, k = 0.1, color_blend = 1})
 
-	primitive_spawn(stuff, {-0.6, 0.5, 0}, {shape = Sphere{0.5}, color = {0.9, 0.3, 0.3}})
-	primitive_spawn(stuff, {0.6, 0.5, 0}, {shape = Sphere{0.5}, color = {0.3, 0.5, 0.9}})
+	edit_spawn(stuff, {-0.6, 0.5, 0}, {primitive = Sphere{0.5}, k = 0.1, color = {0.9, 0.3, 0.3}, color_blend = 1})
+	edit_spawn(stuff, {0.6, 0.5, 0}, {primitive = Sphere{0.5}, k = 0.1, color = {0.3, 0.5, 0.9}, color_blend = 1})
 
 	light_spawn(
 		stuff,
@@ -71,11 +70,5 @@ spawn_initial_scene :: proc(stuff: Stuff) {
 			color = {1.0, 0.95, 0.85},
 			intensity = 0.8,
 		},
-	)
-
-	light_spawn(
-		stuff,
-		{0, 2, 1.2},
-		Light{kind = .Point, color = {1.0, 0.5, 0.2}, intensity = 2.0},
 	)
 }

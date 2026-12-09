@@ -41,28 +41,37 @@ float fbm(Terrain_Patch_Gpu tp, float2 p, float octaves)
     float sum = 0.0;
     float total = 0.0;
     float amp = 0.5;
+    int i = 0;
 
-    for (int i = 0; i < max(tp.octaves, tp.normal_octaves); i++)
+    // The loop length is what the level of detail saves, a branch inside it would get
+    // flattened and sample every octave anyway.
+    for (; i < int(ceil(octaves)); i++)
     {
         float fade = saturate(octaves - float(i));
-
-        // Dropped octaves still add their average, so far terrain doesn't sink.
-        float n = fade > 0.0 ? value_noise(p, tp.seed) : 0.5;
-        sum += amp * lerp(0.5, n, fade);
+        sum += amp * lerp(0.5, value_noise(p, tp.seed), fade);
         total += amp;
         p = mul(OCTAVE_ROTATION, p) * 2.0;
+        amp *= tp.gain;
+    }
+
+    // Dropped octaves still add their average, so far terrain doesn't sink. Counting them up
+    // to the most octaves keeps the range the same at every distance.
+    for (; i < max(tp.octaves, tp.normal_octaves); i++)
+    {
+        sum += amp * 0.5;
+        total += amp;
         amp *= tp.gain;
     }
 
     return sum / total;
 }
 
-// Octaves smaller than ~2 pixels can't be seen and only add shimmer, so they are
-// skipped. Gives level of detail for free.
+// Octaves smaller than `lod_pixels` pixels can't be seen and only add shimmer, so they
+// are skipped. Gives level of detail for free.
 float terrain_octaves(Terrain_Patch_Gpu tp, float pixel, int max_octaves)
 {
     float wavelength = 1.0 / tp.scale;
-    return clamp(log2(wavelength / pixel), 1.0, float(max_octaves));
+    return clamp(log2(wavelength / (pixel * tp.lod_pixels)), 1.0, float(max_octaves));
 }
 
 // Local space. Near the edges the height sinks down to the bottom of the patch, so
@@ -74,12 +83,15 @@ float terrain_height(Terrain_Patch_Gpu tp, float2 xz, float octaves)
     return lerp(-tp.depth, tp.height * fbm(tp, xz * tp.scale, octaves), mask);
 }
 
+float terrain_bound(float3 p, Terrain_Patch_Gpu tp)
+{
+    return sdf_box(to_local(p, tp.pos, tp.rot) - tp.bound_center, tp.bound_half);
+}
+
 float sdf_terrain_patch(float3 p, Terrain_Patch_Gpu tp, float pixel)
 {
     float3 q = to_local(p, tp.pos, tp.rot);
     float bound = sdf_box(q - tp.bound_center, tp.bound_half);
-    if (bound > bound_margin())
-        return bound;
 
     // Height above the terrain is not a true distance - on a slope the surface is
     // closer to the side than straight down - so it is scaled down to stay safe.

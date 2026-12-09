@@ -12,9 +12,12 @@ float3 to_local(float3 p, float3 pos, float4 rot)
 }
 
 // Smooth minimum. Returns the blended distance and how much of `b` is in it, for
-// blending colors.
+// blending colors. `k` of 0 is a plain `min`.
 float2 smin(float a, float b, float k)
 {
+    if (k <= 0.0)
+        return a < b ? float2(a, 0.0) : float2(b, 1.0);
+
     k *= 6.0;
     float h = max(k - abs(a - b), 0.0) / k;
     float m = h * h * h * 0.5;
@@ -22,14 +25,20 @@ float2 smin(float a, float b, float k)
     return a < b ? float2(a - s, m) : float2(b - s, 1.0 - m);
 }
 
-// Beyond this a bounding volume's distance stands in for the shape's. Far enough that
-// `smin` doesn't blend with it and a ray never counts it as a hit.
-float bound_margin()
+float2 smax(float a, float b, float k)
 {
-    return 6.0 * u.smooth_k + 1.0;
+    float2 r = smin(-a, -b, k);
+    return float2(-r.x, r.y);
 }
 
-// World size of a pixel at distance `t` along a ray.
+// Beyond this a bounding volume's distance stands in for the primitive's. Far enough that
+// `smin` with `k` doesn't blend with it and a ray never counts it as a hit.
+float bound_margin(float k)
+{
+    return 6.0 * k + 1.0;
+}
+
+// World size of a pixel at distance `t` along a ray. Screen uv spans 2 over the height.
 float pixel_size(float t)
 {
     return 2.0 * t / (u.resolution.y * u.camera.focal_length);

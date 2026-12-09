@@ -1,7 +1,5 @@
 package game
 
-import "../../libs/ecs"
-
 // A heightfield in the patch's local XZ footprint. The noise is sampled in local space,
 // so the hills move and turn with the Transform.
 Terrain_Patch :: struct {
@@ -25,6 +23,10 @@ Terrain_Patch :: struct {
 	// Normals use more octaves than the shape, so lighting shows detail the
 	// raymarch doesn't have to pay for.
 	normal_octaves: i32,
+
+	// Octaves smaller than this many pixels on screen are skipped. Lower = more detail
+	// further away, but slower and more shimmer.
+	lod_pixels:     f32,
 	seed:           u32,
 	grass:          Color,
 	rock:           Color,
@@ -46,6 +48,7 @@ TERRAIN_PATCH_DEFAULT :: Terrain_Patch {
 	gain           = 0.55,
 	octaves        = 6,
 	normal_octaves = 12,
+	lod_pixels     = 1,
 	grass          = {0.4, 0.4, 0.4},
 	rock           = {0.2, 0.17, 0.14},
 	rock_slope     = 0.7,
@@ -71,9 +74,11 @@ Terrain_Patch_Gpu :: struct {
 	snow_height:    f32,
 	snow:           Color,
 	seed:           u32,
+	lod_pixels:     f32,
+	_pad:           [3]f32,
 }
 
-#assert(size_of(Terrain_Patch_Gpu) == 128)
+#assert(size_of(Terrain_Patch_Gpu) == 144)
 
 // Local space. The noise is normalized to [0, 1], so nothing pokes out of the top.
 terrain_patch_bounds :: proc(t: Terrain_Patch) -> (center, half_extents: Vec3) {
@@ -98,19 +103,13 @@ terrain_patch_gpu :: proc(transform: Transform, t: Terrain_Patch) -> Terrain_Pat
 		octaves = t.octaves,
 		normal_octaves = t.normal_octaves,
 		seed = t.seed,
+		lod_pixels = t.lod_pixels,
 		grass = t.grass,
 		rock = t.rock,
 		rock_slope = t.rock_slope,
 		snow = t.snow,
 		snow_height = t.snow_height,
 	}
-}
-
-terrain_patch_spawn :: proc(stuff: Stuff, pos: Vec3, patch: Terrain_Patch) -> Thing {
-	thing := ecs.spawn(stuff)
-	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos, rot = QUAT_IDENTITY})
-	ecs.set_now(stuff, thing, .Terrain_Patch, patch)
-	return thing
 }
 
 // `axis` is a local axis 0..2, or -1 for all of them. An axis resizes the footprint or

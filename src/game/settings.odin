@@ -1,23 +1,12 @@
 package game
 
-Blend :: struct {
-	// How far apart shapes start to merge. Zero would divide by zero.
-	smooth_k: f32,
-}
-
-BLEND_DEFAULT :: Blend {
-	smooth_k = 0.1,
-}
-
 // Everything the scene window edits. Only the renderer reads it.
 Settings :: struct {
 	sky:   Sky,
 	march: March,
-	blend: Blend,
 }
 
 SETTINGS_DEFAULT :: Settings {
 	sky   = SKY_DEFAULT,
 	march = MARCH_DEFAULT,
-	blend = BLEND_DEFAULT,
 }

@@ -50,7 +50,8 @@ float4 fragment_main(Vertex_Output input) : SV_Target
         if (s.terrain_weight > 0.0)
         {
             Terrain_Patch_Gpu tp = u.terrain_patches[s.terrain_patch];
-            n = normalize(lerp(n, terrain_normal(tp, p, t), s.terrain_weight));
+            if (s.terrain_normal_weight > 0.0)
+                n = normalize(lerp(n, terrain_normal(tp, p, t), s.terrain_normal_weight));
 
             // Terrain color depends on the normal, so it is picked here and not in `scene`.
             float3 q = to_local(p, tp.pos, tp.rot);

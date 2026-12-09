@@ -5,6 +5,11 @@ static const uint KIND_BOX = 1;
 static const uint KIND_TORUS = 2;
 static const uint KIND_CAPSULE = 3;
 static const uint KIND_CYLINDER = 4;
+static const uint KIND_TERRAIN = 5;
+
+static const uint OP_ADD = 0;
+static const uint OP_SUBTRACT = 1;
+static const uint OP_INTERSECT = 2;
 
 // Params meaning per kind:
 //   sphere:   x = radius
@@ -12,14 +17,19 @@ static const uint KIND_CYLINDER = 4;
 //   torus:    x = major radius, y = minor radius
 //   capsule:  x = half height, y = radius (vertical)
 //   cylinder: x = half height, y = radius (vertical)
-struct Primitive_Gpu
+//   terrain:  none, `patch` points into the terrain patches
+struct Edit_Gpu
 {
     float3 pos;
     uint kind;
     float4 params;
     float4 rot; // quaternion, xyz imaginary, w real
     float3 color;
-    float bound; // radius of a sphere around `pos` that holds the whole shape
+    float bound; // radius of a sphere around `pos` that holds the whole primitive
+    uint op;
+    float k;
+    uint patch;
+    float color_blend;
 };
 
 static const uint LIGHT_DIRECTIONAL = 0;
@@ -65,6 +75,10 @@ struct Terrain_Patch_Gpu
     float snow_height;
     float3 snow;
     uint seed;
+    float lod_pixels;
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 
 struct Sky_Gpu
@@ -91,7 +105,7 @@ struct March_Gpu
     float _pad;
 };
 
-static const uint MAX_PRIMITIVES = 16;
+static const uint MAX_EDITS = 16;
 static const uint MAX_TERRAIN_PATCHES = 16;
 static const uint MAX_LIGHTS = 8;
 
@@ -99,15 +113,15 @@ struct Uniforms
 {
     float2 resolution;
     float time;
-    float smooth_k;
+    uint edit_count;
     Camera_Gpu camera;
     Sky_Gpu sky;
     March_Gpu march;
-    uint primitive_count;
-    uint terrain_patch_count;
     uint light_count;
-    float _pad;
-    Primitive_Gpu primitives[MAX_PRIMITIVES];
+    float _pad0;
+    float _pad1;
+    float _pad2;
+    Edit_Gpu edits[MAX_EDITS];
     Terrain_Patch_Gpu terrain_patches[MAX_TERRAIN_PATCHES];
     Light_Gpu lights[MAX_LIGHTS];
 };
