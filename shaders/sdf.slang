@@ -1,5 +1,6 @@
 import common;
 import march;
+import noise;
 import scene;
 import shading;
 import terrain;
@@ -49,13 +50,16 @@ float4 fragment_main(Vertex_Output input) : SV_Target
 
         if (s.terrain_weight > 0.0)
         {
-            Terrain_Patch_Gpu tp = u.terrain_patches[s.terrain_patch];
+            Edit_Gpu e = u.edits[s.terrain_edit];
+            Terrain_Patch_Gpu tp = u.terrain_patches[e.patch];
             if (s.terrain_normal_weight > 0.0)
                 n = normalize(lerp(n, terrain_normal(tp, p, t), s.terrain_normal_weight));
 
             // Terrain color depends on the normal, so it is picked here and not in `scene`.
             float3 q = to_local(p, tp.pos, tp.rot);
-            albedo = lerp(s.color, terrain_color(tp, q, n), s.terrain_weight);
+            float3 ground = noisy_color(terrain_color(tp, q, n), q, e.color_noise, e.color_noise_scale,
+                                        e.color_hue, pixel);
+            albedo = lerp(s.color, ground, s.terrain_weight);
         }
 
         col = shade(p, n, albedo, pixel);

@@ -229,7 +229,12 @@ ui_system :: proc(stuff: Stuff) {
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") {
 			thing := ecs.spawn(stuff)
-			ecs.set_later(stuff, thing, .Transform, Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY})
+			ecs.set_later(
+				stuff,
+				thing,
+				.Transform,
+				Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY},
+			)
 			ui.selected = thing
 		}
 
@@ -375,7 +380,10 @@ spawn_pos :: proc(stuff: Stuff) -> Vec3 {
 	if _, ok := ecs.query_iter(&query); !ok do return {}
 
 	camera := ecs.get_part(&query, .Camera, Camera)
-	return ecs.get_part(&query, .Transform, Transform).pos + camera_forward(camera) * SPAWN_DISTANCE
+	return(
+		ecs.get_part(&query, .Transform, Transform).pos +
+		camera_forward(camera) * SPAWN_DISTANCE \
+	)
 }
 
 @(private = "file")
@@ -385,7 +393,12 @@ SPAWN_DISTANCE :: 3
 part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
 	#partial switch kind {
 	case .Transform:
-		ecs.set_later(stuff, thing, .Transform, Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY})
+		ecs.set_later(
+			stuff,
+			thing,
+			.Transform,
+			Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY},
+		)
 	case .Camera:
 		ecs.set_later(stuff, thing, .Camera, CAMERA_DEFAULT)
 	case .Edit:

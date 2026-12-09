@@ -56,7 +56,31 @@ destroy :: proc(world: ^World) {
 spawn_initial_scene :: proc(stuff: Stuff) {
 	camera_spawn(stuff, {0, 6, 5}, {0, 0.5, 0})
 
-	edit_spawn(stuff, {}, {primitive = TERRAIN_PATCH_DEFAULT, k = 0.1, color_blend = 1})
+	// Grassy hills, rock on the steep sides and a little snow on the highest tops. Sunk by
+	// half its height, so the average ground is near y = 0.
+	hills := TERRAIN_PATCH_DEFAULT
+	hills.height = 10
+	hills.falloff = 4
+	hills.scale = 0.04
+	hills.gain = 0.5
+	hills.grass = {0.22, 0.4, 0.12}
+	hills.rock = {0.34, 0.3, 0.26}
+	hills.rock_slope = 0.75
+	hills.snow = {0.93, 0.95, 0.98}
+	hills.snow_height = 6.5
+
+	edit_spawn(
+		stuff,
+		{0, -5, 0},
+		{
+			primitive = hills,
+			k = 0.1,
+			color_blend = 1,
+			color_noise = 0.35,
+			color_noise_scale = 0.5,
+			color_hue = 0.08,
+		},
+	)
 
 	edit_spawn(stuff, {-0.6, 0.5, 0}, {primitive = Sphere{0.5}, k = 0.1, color = {0.9, 0.3, 0.3}, color_blend = 1})
 	edit_spawn(stuff, {0.6, 0.5, 0}, {primitive = Sphere{0.5}, k = 0.1, color = {0.3, 0.5, 0.9}, color_blend = 1})

@@ -68,3 +68,31 @@ float fbm3(float3 p, float octaves)
 
     return sum / total;
 }
+
+// Turns the hue by rotating the color around the gray axis, which keeps its brightness
+// roughly the same. `angle` is in radians.
+float3 hue_rotate(float3 c, float angle)
+{
+    const float3 k = float3(0.57735, 0.57735, 0.57735);
+    float cs = cos(angle);
+    return c * cs + cross(k, c) * sin(angle) + k * dot(k, c) * (1.0 - cs);
+}
+
+// `c` darkened by up to `darken` and its hue turned by up to `hue` half turns either way,
+// both by noise at `q` with `scale` cells per unit. `pixel` is the world size of a pixel
+// there, so octaves smaller than one fade out.
+float3 noisy_color(float3 c, float3 q, float darken, float scale, float hue, float pixel)
+{
+    if (darken <= 0.0 && hue <= 0.0)
+        return c;
+
+    q *= scale;
+    float octaves = log2(1.0 / (scale * pixel));
+
+    // The offset gives the hue its own pattern, apart from the darkening.
+    float shade = fbm3(q, octaves);
+    float turn = fbm3(q + 31.7, octaves);
+
+    c = hue_rotate(c, (turn - 0.5) * hue * 6.2831853);
+    return saturate(c) * lerp(1.0 - darken, 1.0, shade);
+}
