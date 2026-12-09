@@ -36,7 +36,6 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.world_schedule_exclusive(world, camera_pick_system, "camera_pick")
 	ecs.world_schedule_exclusive(world, camera_move_system, "camera_move")
 	ecs.world_schedule_exclusive(world, ui_system, "ui")
-	ecs.world_schedule_exclusive(world, shader_reload_system, "shader_reload")
 	ecs.world_schedule_exclusive(world, render_system, "render")
 
 	spawn_initial_scene(ecs.stuff_make_unrestricted(world))

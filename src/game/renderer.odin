@@ -7,7 +7,6 @@ import "core:log"
 import "core:math/linalg"
 import sdl "vendor:sdl3"
 
-SHADER_SRC :: "shaders/sdf.slang"
 MAX_PRIMITIVES :: 16
 MAX_TERRAIN_PATCHES :: 16
 MAX_LIGHTS :: 8
@@ -41,7 +40,6 @@ Renderer :: struct {
 	window:   ^sdl.Window,
 	device:   ^sdl.GPUDevice,
 	pipeline: ^sdl.GPUGraphicsPipeline,
-	watch:    Shader_Watch,
 }
 
 renderer_init :: proc(r: ^Renderer, window: ^sdl.Window) {
@@ -51,12 +49,7 @@ renderer_init :: proc(r: ^Renderer, window: ^sdl.Window) {
 	if r.device == nil do log.panicf("SDL_CreateGPUDevice failed: %s", sdl.GetError())
 	if !sdl.ClaimWindowForGPUDevice(r.device, window) do log.panicf("SDL_ClaimWindowForGPUDevice failed: %s", sdl.GetError())
 
-	r.watch = {
-		path = SHADER_SRC,
-	}
-
-	shader_watch_changed(&r.watch)
-	renderer_reload_pipeline(r)
+	renderer_create_pipeline(r)
 
 	ui_init(r.device, window)
 }
@@ -66,26 +59,24 @@ renderer_destroy :: proc(r: ^Renderer) {
 	_ = sdl.WaitForGPUIdle(r.device)
 	ui_destroy()
 
-	if r.pipeline != nil do sdl.ReleaseGPUGraphicsPipeline(r.device, r.pipeline)
+	sdl.ReleaseGPUGraphicsPipeline(r.device, r.pipeline)
 
 	sdl.ReleaseWindowFromGPUDevice(r.device, r.window)
 	sdl.DestroyGPUDevice(r.device)
 }
 
-renderer_reload_pipeline :: proc(r: ^Renderer) {
-	vs := shader_compile_and_load(r.device, SHADER_SRC, "vertex_main", .VERTEX, 0)
-	if vs == nil do return
+renderer_create_pipeline :: proc(r: ^Renderer) {
+	vs := shader_load(r.device, SHADER_VERTEX, .VERTEX, 0)
 	defer sdl.ReleaseGPUShader(r.device, vs)
 
-	fs := shader_compile_and_load(r.device, SHADER_SRC, "fragment_main", .FRAGMENT, 1)
-	if fs == nil do return
+	fs := shader_load(r.device, SHADER_FRAGMENT, .FRAGMENT, 1)
 	defer sdl.ReleaseGPUShader(r.device, fs)
 
 	color_desc := sdl.GPUColorTargetDescription {
 		format = sdl.GetGPUSwapchainTextureFormat(r.device, r.window),
 	}
 
-	pipeline := sdl.CreateGPUGraphicsPipeline(
+	r.pipeline = sdl.CreateGPUGraphicsPipeline(
 		r.device,
 		{
 			vertex_shader = vs,
@@ -95,14 +86,7 @@ renderer_reload_pipeline :: proc(r: ^Renderer) {
 		},
 	)
 
-	if pipeline == nil {
-		log.errorf("SDL_CreateGPUGraphicsPipeline failed: %s", sdl.GetError())
-		return
-	}
-
-	if r.pipeline != nil do sdl.ReleaseGPUGraphicsPipeline(r.device, r.pipeline)
-	r.pipeline = pipeline
-	log.info("pipeline reloaded")
+	if r.pipeline == nil do log.panicf("SDL_CreateGPUGraphicsPipeline failed: %s", sdl.GetError())
 }
 
 renderer_draw :: proc(
@@ -163,10 +147,8 @@ renderer_draw :: proc(
 		}
 
 		pass := sdl.BeginGPURenderPass(cmd, &target, 1, nil)
-		if r.pipeline != nil {
-			sdl.BindGPUGraphicsPipeline(pass, r.pipeline)
-			sdl.DrawGPUPrimitives(pass, 3, 1, 0, 0) // fullscreen triangle
-		}
+		sdl.BindGPUGraphicsPipeline(pass, r.pipeline)
+		sdl.DrawGPUPrimitives(pass, 3, 1, 0, 0) // fullscreen triangle
 
 		imgui_gpu.RenderDrawData(draw_data, cmd, pass)
 
@@ -177,11 +159,6 @@ renderer_draw :: proc(
 }
 
 // >-------------------------------------------------------------------- Systems
-
-shader_reload_system :: proc(stuff: Stuff) {
-	renderer := ecs.write_stash(stuff, .Renderer, Renderer)
-	if shader_watch_changed(&renderer.watch) do renderer_reload_pipeline(renderer)
-}
 
 // Draws from the first camera, nothing if there is none.
 render_system :: proc(stuff: Stuff) {

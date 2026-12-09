@@ -3,8 +3,12 @@ default: run
 imgui:
     cd libs/imgui && python3 build.py
 
-build:
-    mkdir -p build
+shaders:
+    mkdir -p build/shaders
+    slangc shaders/sdf.slang -target spirv -profile spirv_1_0 -warnings-disable 50011 -entry vertex_main -stage vertex -o build/shaders/vertex.spv
+    slangc shaders/sdf.slang -target spirv -profile spirv_1_0 -warnings-disable 50011 -entry fragment_main -stage fragment -o build/shaders/fragment.spv
+
+build: shaders
     odin build src -out:build/sdf -debug
 
 run: build
