@@ -9,6 +9,7 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.register_part(world, .Camera, Camera)
 	ecs.register_part(world, .Transform, Transform)
 	ecs.register_part(world, .Primitive, Primitive)
+	ecs.register_part(world, .Terrain_Patch, Terrain_Patch)
 	ecs.register_part(world, .Light, Light)
 
 	ecs.register_stash(world, .Platform, Platform, proc(stash: rawptr) {
@@ -59,6 +60,8 @@ destroy :: proc(world: ^World) {
 
 spawn_initial_scene :: proc(stuff: Stuff) {
 	camera_spawn(stuff, {0, 6, 5}, {0, 0.5, 0})
+
+	terrain_patch_spawn(stuff, {}, TERRAIN_PATCH_DEFAULT)
 
 	primitive_spawn(stuff, {-0.6, 0.5, 0}, {shape = Sphere{0.5}, color = {0.9, 0.3, 0.3}})
 	primitive_spawn(stuff, {0.6, 0.5, 0}, {shape = Sphere{0.5}, color = {0.3, 0.5, 0.9}})

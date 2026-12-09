@@ -11,15 +11,13 @@ BLEND_DEFAULT :: Blend {
 
 // Everything the scene window edits. Only the renderer reads it.
 Settings :: struct {
-	terrain: Terrain,
-	sky:     Sky,
-	march:   March,
-	blend:   Blend,
+	sky:   Sky,
+	march: March,
+	blend: Blend,
 }
 
 SETTINGS_DEFAULT :: Settings {
-	terrain = TERRAIN_DEFAULT,
-	sky     = SKY_DEFAULT,
-	march   = MARCH_DEFAULT,
-	blend   = BLEND_DEFAULT,
+	sky   = SKY_DEFAULT,
+	march = MARCH_DEFAULT,
+	blend = BLEND_DEFAULT,
 }

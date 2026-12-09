@@ -62,7 +62,9 @@ Primitive_Gpu :: struct {
 	params: Vec4,
 	rot:    Quat,
 	color:  Color,
-	_pad:   f32,
+
+	// Radius of a sphere around `pos` that holds the whole shape.
+	bound:  f32,
 }
 
 #assert(size_of(Primitive_Gpu) == 64)
@@ -72,6 +74,7 @@ primitive_gpu :: proc(transform: Transform, primitive: Primitive) -> Primitive_G
 		pos   = transform.pos,
 		rot   = quat_normalize_or_identity(transform.rot),
 		color = primitive.color,
+		bound = shape_bound_radius(primitive.shape),
 	}
 
 	switch s in primitive.shape {

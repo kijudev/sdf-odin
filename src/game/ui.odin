@@ -229,7 +229,6 @@ ui_system :: proc(stuff: Stuff) {
 
 		imgui.SeparatorText("Settings")
 		settings := ecs.write_stash(stuff, .Settings, Settings)
-		ui_inspect_section(&ui.inspector, "Terrain", &settings.terrain, TERRAIN_DEFAULT)
 		ui_inspect_section(&ui.inspector, "Sky", &settings.sky, SKY_DEFAULT)
 		ui_inspect_section(&ui.inspector, "March", &settings.march, MARCH_DEFAULT)
 		ui_inspect_section(&ui.inspector, "Blend", &settings.blend, BLEND_DEFAULT)
@@ -326,6 +325,7 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 	if ecs.has(stuff, thing, .Camera) do kind = "Camera"
 	else if is_light do kind = light.kind == .Directional ? "Sun" : "Light"
 	else if ecs.has(stuff, thing, .Primitive) do kind = "Primitive"
+	else if ecs.has(stuff, thing, .Terrain_Patch) do kind = "Terrain patch"
 
 	return fmt.ctprintf("%s #%d gen %d", kind, thing.idx, thing.gen)
 }
@@ -335,6 +335,7 @@ ui_inspect_parts :: proc(inspector: ^Imgui_Inspector, stuff: Stuff, thing: Thing
 	ui_inspect_part(inspector, stuff, thing, .Transform, Transform)
 	ui_inspect_part(inspector, stuff, thing, .Camera, Camera)
 	ui_inspect_part(inspector, stuff, thing, .Primitive, Primitive)
+	ui_inspect_part(inspector, stuff, thing, .Terrain_Patch, Terrain_Patch)
 	ui_inspect_part(inspector, stuff, thing, .Light, Light)
 
 	missing: bit_set[Kind]
@@ -362,6 +363,8 @@ part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
 		ecs.set_later(stuff, thing, .Camera, CAMERA_DEFAULT)
 	case .Primitive:
 		ecs.set_later(stuff, thing, .Primitive, PRIMITIVE_DEFAULT)
+	case .Terrain_Patch:
+		ecs.set_later(stuff, thing, .Terrain_Patch, TERRAIN_PATCH_DEFAULT)
 	case .Light:
 		ecs.set_later(stuff, thing, .Light, LIGHT_DEFAULT)
 	}

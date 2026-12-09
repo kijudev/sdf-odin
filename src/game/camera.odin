@@ -207,7 +207,9 @@ camera_pick_system :: proc(stuff: Stuff) {
 	}
 }
 
-// The nearest Thing whose bounding sphere the ray hits, nil when it hits none.
+// The nearest primitive whose bounding sphere the ray hits, else the nearest terrain patch
+// whose bounding box it hits. Patch boxes reach up to the highest possible peak, so they
+// would cover primitives standing in a valley. Nil when it hits nothing.
 @(private = "file")
 pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
 	best_t := max(f32)
@@ -229,6 +231,42 @@ pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
 		}
 	}
 
+	if thing == {} {
+		patch_query := ecs.query_make(stuff, {.Transform, .Terrain_Patch}, {})
+
+		for candidate in ecs.query_iter(&patch_query) {
+			transform := ecs.get_part(&patch_query, .Transform, Transform)
+			center, half_extents := terrain_patch_bounds(
+				ecs.get_part(&patch_query, .Terrain_Patch, Terrain_Patch),
+			)
+
+			inv := linalg.quaternion_inverse(quat_normalize_or_identity(transform.rot))
+			local_ro := linalg.quaternion128_mul_vector3(inv, ro - transform.pos) - center
+			local_rd := linalg.quaternion128_mul_vector3(inv, rd)
+
+			t, ok := ray_box(local_ro, local_rd, half_extents)
+			if ok && t < best_t {
+				best_t = t
+				thing = candidate
+			}
+		}
+	}
+
 	if thing != {} do hit = ro + rd * best_t
 	return
+}
+
+// Slab test against a box centered on the origin. The distance to the entry point, or to
+// the exit point when the ray starts inside.
+@(private = "file")
+ray_box :: proc(ro, rd, half_extents: Vec3) -> (t: f32, ok: bool) {
+	inv := 1 / rd
+	a := (-half_extents - ro) * inv
+	b := (half_extents - ro) * inv
+
+	near := linalg.max(linalg.min(a, b))
+	far := linalg.min(linalg.max(a, b))
+	if far < 0 || near > far do return 0, false
+
+	return near > 0 ? near : far, true
 }

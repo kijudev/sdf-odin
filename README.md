@@ -9,7 +9,7 @@ Every shape is a distance function, ray marched per pixel in one fullscreen pass
 ## Features
 
 - **Shapes:** sphere, box, torus, capsule and cylinder, joined with a smooth union.
-- **Terrain:** fBm value noise heightfield with grass, rock and snow.
+- **Terrain:** movable fBm value noise patches with grass, rock and snow, bounded by boxes and blended into each other.
 - **Lighting:** a sun and colored point lights with soft shadows, sky ambient and fog.
 - **Hot reload:** edit `shaders/sdf.slang` while the app runs.
 - **UI:** Dear ImGui window to tweak the lights.

@@ -39,6 +39,7 @@ Gizmo :: struct {
 	// Captured when a drag starts, every frame of the drag rebuilds from these.
 	start_transform: Transform,
 	start_shape:     Shape,
+	start_patch:     Terrain_Patch,
 	start_mouse:     Vec2,
 	start_hit:       Vec3,
 	axis:            Vec3,
@@ -75,7 +76,8 @@ gizmo_system :: proc(stuff: Stuff) {
 
 	transform, has_transform := ecs.get_part(stuff, thing, .Transform, Transform)
 	primitive, has_primitive := ecs.get_part(stuff, thing, .Primitive, Primitive)
-	if !has_transform || (g.mode == .Scale && !has_primitive) do return
+	patch, has_patch := ecs.get_part(stuff, thing, .Terrain_Patch, Terrain_Patch)
+	if !has_transform || (g.mode == .Scale && !has_primitive && !has_patch) do return
 
 	camera_query := ecs.query_make(stuff, {.Camera, .Transform}, {})
 	if _, ok := ecs.query_iter(&camera_query); !ok do return
@@ -109,7 +111,7 @@ gizmo_system :: proc(stuff: Stuff) {
 			handle, ring_point := gizmo_hit(view, g^, layout, mouse)
 			if handle == .None do continue
 
-			gizmo_begin(g, view, layout, handle, mouse, ring_point, transform, primitive.shape)
+			gizmo_begin(g, view, layout, handle, mouse, ring_point, transform, primitive.shape, patch)
 
 			// So the click doesn't also select whatever is behind the handle.
 			ordered_remove(&platform.events, i)
@@ -236,10 +238,12 @@ gizmo_begin :: proc(
 	ring_point: Vec3,
 	transform: Transform,
 	shape: Shape,
+	patch: Terrain_Patch,
 ) {
 	g.active = handle
 	g.start_transform = transform
 	g.start_shape = shape
+	g.start_patch = patch
 	g.start_mouse = mouse
 	if handle != .Center do g.axis = layout.axes[axis_index(handle)]
 
@@ -305,8 +309,15 @@ gizmo_drag :: proc(g: ^Gizmo, view: View, stuff: Stuff, thing: Thing, mouse: Vec
 			factor = linalg.dot(hit - start.pos, g.axis) / grabbed
 		}
 
-		primitive := ecs.write_part(stuff, thing, .Primitive, Primitive)
-		primitive.shape = shape_scaled(g.start_shape, axis, max(factor, 0.01))
+		factor = max(factor, 0.01)
+
+		if primitive := ecs.write_part(stuff, thing, .Primitive, Primitive); primitive != nil {
+			primitive.shape = shape_scaled(g.start_shape, axis, factor)
+		}
+
+		if patch := ecs.write_part(stuff, thing, .Terrain_Patch, Terrain_Patch); patch != nil {
+			patch^ = terrain_patch_scaled(g.start_patch, axis, factor)
+		}
 	}
 }
 

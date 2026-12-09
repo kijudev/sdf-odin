@@ -8,7 +8,8 @@ import "core:math/linalg"
 import sdl "vendor:sdl3"
 
 SHADER_SRC :: "shaders/sdf.slang"
-MAX_PRIMITIVES :: 32
+MAX_PRIMITIVES :: 16
+MAX_TERRAIN_PATCHES :: 16
 MAX_LIGHTS :: 8
 
 Light_Gpu :: struct {
@@ -21,18 +22,19 @@ Light_Gpu :: struct {
 #assert(size_of(Light_Gpu) == 32)
 
 Frag_Uniforms :: struct {
-	resolution:      Vec2,
-	time:            f32,
-	smooth_k:        f32,
-	camera:          Camera_Gpu,
-	terrain:         Terrain_Gpu,
-	sky:             Sky_Gpu,
-	march:           March_Gpu,
-	primitive_count: u32,
-	light_count:     u32,
-	_pad:            [2]f32,
-	primitives:      [MAX_PRIMITIVES]Primitive_Gpu,
-	lights:          [MAX_LIGHTS]Light_Gpu,
+	resolution:          Vec2,
+	time:                f32,
+	smooth_k:            f32,
+	camera:              Camera_Gpu,
+	sky:                 Sky_Gpu,
+	march:               March_Gpu,
+	primitive_count:     u32,
+	terrain_patch_count: u32,
+	light_count:         u32,
+	_pad:                f32,
+	primitives:          [MAX_PRIMITIVES]Primitive_Gpu,
+	terrain_patches:     [MAX_TERRAIN_PATCHES]Terrain_Patch_Gpu,
+	lights:              [MAX_LIGHTS]Light_Gpu,
 }
 
 Renderer :: struct {
@@ -109,6 +111,7 @@ renderer_draw :: proc(
 	camera: Camera_Gpu,
 	settings: Settings,
 	primitives: []Primitive_Gpu,
+	terrain_patches: []Terrain_Patch_Gpu,
 	lights: []Light_Gpu,
 ) {
 	cmd := sdl.AcquireGPUCommandBuffer(r.device)
@@ -129,7 +132,6 @@ renderer_draw :: proc(
 			resolution = {f32(w), f32(h)},
 			time       = time,
 			camera     = camera,
-			terrain    = terrain_gpu(settings.terrain),
 			sky        = sky_gpu(settings.sky),
 			march      = march_gpu(settings.march),
 			smooth_k   = settings.blend.smooth_k,
@@ -138,6 +140,10 @@ renderer_draw :: proc(
 		count := min(len(primitives), MAX_PRIMITIVES)
 		copy(uniforms.primitives[:], primitives[:count])
 		uniforms.primitive_count = u32(count)
+
+		patch_count := min(len(terrain_patches), MAX_TERRAIN_PATCHES)
+		copy(uniforms.terrain_patches[:], terrain_patches[:patch_count])
+		uniforms.terrain_patch_count = u32(patch_count)
 
 		light_count := min(len(lights), MAX_LIGHTS)
 		copy(uniforms.lights[:], lights[:light_count])
@@ -209,6 +215,21 @@ render_system :: proc(stuff: Stuff) {
 		primitive_count += 1
 	}
 
+	patches: [MAX_TERRAIN_PATCHES]Terrain_Patch_Gpu
+	patch_count := 0
+
+	patch_query := ecs.query_make(stuff, {.Terrain_Patch, .Transform}, {})
+	for _ in ecs.query_iter(&patch_query) {
+		if patch_count == MAX_TERRAIN_PATCHES do break
+
+		patches[patch_count] = terrain_patch_gpu(
+			ecs.get_part(&patch_query, .Transform, Transform),
+			ecs.get_part(&patch_query, .Terrain_Patch, Terrain_Patch),
+		)
+
+		patch_count += 1
+	}
+
 	lights: [MAX_LIGHTS]Light_Gpu
 	light_count := 0
 
@@ -242,6 +263,7 @@ render_system :: proc(stuff: Stuff) {
 		gpu_camera,
 		ecs.get_stash(stuff, .Settings, Settings),
 		primitives[:primitive_count],
+		patches[:patch_count],
 		lights[:light_count],
 	)
 }

@@ -17,7 +17,7 @@ struct Primitive_Gpu
     float4 params;
     float4 rot; // quaternion, xyz imaginary, w real
     float3 color;
-    float _pad;
+    float bound; // radius of a sphere around `pos` that holds the whole shape
 };
 
 static const uint LIGHT_DIRECTIONAL = 0;
@@ -43,22 +43,26 @@ struct Camera_Gpu
     float _pad2;
 };
 
-struct Terrain_Gpu
+// The bounding box is in local space.
+struct Terrain_Patch_Gpu
 {
-    float height;
+    float3 pos;
     float scale;
+    float4 rot;
+    float3 bound_center;
     float gain;
+    float3 bound_half;
+    float falloff;
+    float height;
+    float depth;
     int octaves;
-    float3 grass;
-    float ground_height;
-    float3 rock;
-    float rock_slope;
-    float3 snow;
-    float snow_height;
     int normal_octaves;
-    float _pad0;
-    float _pad1;
-    float _pad2;
+    float3 grass;
+    float rock_slope;
+    float3 rock;
+    float snow_height;
+    float3 snow;
+    uint seed;
 };
 
 struct Sky_Gpu
@@ -85,7 +89,8 @@ struct March_Gpu
     float _pad;
 };
 
-static const uint MAX_PRIMITIVES = 32;
+static const uint MAX_PRIMITIVES = 16;
+static const uint MAX_TERRAIN_PATCHES = 16;
 static const uint MAX_LIGHTS = 8;
 
 struct Uniforms
@@ -94,13 +99,14 @@ struct Uniforms
     float time;
     float smooth_k;
     Camera_Gpu camera;
-    Terrain_Gpu terrain;
     Sky_Gpu sky;
     March_Gpu march;
     uint primitive_count;
+    uint terrain_patch_count;
     uint light_count;
-    float2 _pad;
+    float _pad;
     Primitive_Gpu primitives[MAX_PRIMITIVES];
+    Terrain_Patch_Gpu terrain_patches[MAX_TERRAIN_PATCHES];
     Light_Gpu lights[MAX_LIGHTS];
 };
 
@@ -161,10 +167,15 @@ float3 quat_rotate(float4 q, float3 v)
     return v + q.w * t + cross(q.xyz, t);
 }
 
+float3 to_local(float3 p, float3 pos, float4 rot)
+{
+    return quat_rotate(float4(-rot.xyz, rot.w), p - pos);
+}
+
 float sdf_primitive(float3 p, Primitive_Gpu prim)
 {
     // Rotations preserve distance, so the inverse-rotated point gives an exact SDF.
-    float3 q = quat_rotate(float4(-prim.rot.xyz, prim.rot.w), p - prim.pos);
+    float3 q = to_local(p, prim.pos, prim.rot);
     float4 a = prim.params;
 
     switch (prim.kind)
@@ -195,19 +206,26 @@ float2 smin(float a, float b, float k)
     return a < b ? float2(a - s, m) : float2(b - s, 1.0 - m);
 }
 
+// Beyond this a bounding volume's distance stands in for the shape's. Far enough that
+// `smin` doesn't blend with it and a ray never counts it as a hit.
+float bound_margin()
+{
+    return 6.0 * u.smooth_k + 1.0;
+}
+
 // >-------------------------------------------------------------------- Terrain
 
 // Random value in [0, 1] for integer grid coordinates. Integer math gives the
 // same result on every GPU, unlike `sin` hashes.
-float hash(int2 c)
+float hash(int2 c, uint seed)
 {
     uint2 q = uint2(c) * uint2(1597334673u, 3812015801u);
-    uint n = (q.x ^ q.y) * 1597334673u;
+    uint n = (q.x ^ q.y ^ (seed * 2654435769u)) * 1597334673u;
     return float(n) * (1.0 / 4294967295.0);
 }
 
 // Smooth random value in [0, 1] - random values at grid corners, blended.
-float value_noise(float2 x)
+float value_noise(float2 x, uint seed)
 {
     float2 i = floor(x);
     float2 f = x - i;
@@ -216,10 +234,10 @@ float value_noise(float2 x)
     float2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 
     int2 c = int2(i);
-    float a = hash(c);
-    float b = hash(c + int2(1, 0));
-    float d = hash(c + int2(0, 1));
-    float e = hash(c + int2(1, 1));
+    float a = hash(c, seed);
+    float b = hash(c + int2(1, 0), seed);
+    float d = hash(c + int2(0, 1), seed);
+    float e = hash(c + int2(1, 1), seed);
 
     return lerp(lerp(a, b, w.x), lerp(d, e, w.x), w.y);
 }
@@ -229,52 +247,75 @@ static const float2x2 OCTAVE_ROTATION = float2x2(0.8, -0.6, 0.6, 0.8);
 
 // Noise stacked on itself, each octave has double the frequency and `gain` times
 // the amplitude of the previous one. The fractional part of `octaves` fades the
-// last one in, so octaves don't pop in and out as the camera moves.
-float fbm(float2 p, float octaves)
+// last one in, so octaves don't pop in and out as the camera moves. Normalized to
+// [0, 1], so the patch's bounding box holds every peak.
+float fbm(Terrain_Patch_Gpu tp, float2 p, float octaves)
 {
     float sum = 0.0;
+    float total = 0.0;
     float amp = 0.5;
 
-    for (int i = 0; i < max(u.terrain.octaves, u.terrain.normal_octaves); i++)
+    for (int i = 0; i < max(tp.octaves, tp.normal_octaves); i++)
     {
         float fade = saturate(octaves - float(i));
 
         // Dropped octaves still add their average, so far terrain doesn't sink.
-        float n = fade > 0.0 ? value_noise(p) : 0.5;
+        float n = fade > 0.0 ? value_noise(p, tp.seed) : 0.5;
         sum += amp * lerp(0.5, n, fade);
+        total += amp;
         p = mul(OCTAVE_ROTATION, p) * 2.0;
-        amp *= u.terrain.gain;
+        amp *= tp.gain;
     }
 
-    return sum;
+    return sum / total;
 }
 
-// Octaves smaller than ~2 pixels at distance `t` can't be seen and only add
-// shimmer, so they are skipped. Gives level of detail for free.
-float terrain_octaves(float t, int max_octaves)
+// World size of a pixel at distance `t` along a ray.
+float pixel_size(float t)
 {
-    float pixel = 2.0 * t / (u.resolution.y * u.camera.focal_length);
-    float wavelength = 1.0 / u.terrain.scale;
+    return 2.0 * t / (u.resolution.y * u.camera.focal_length);
+}
+
+// Octaves smaller than ~2 pixels can't be seen and only add shimmer, so they are
+// skipped. Gives level of detail for free.
+float terrain_octaves(Terrain_Patch_Gpu tp, float pixel, int max_octaves)
+{
+    float wavelength = 1.0 / tp.scale;
     return clamp(log2(wavelength / pixel), 1.0, float(max_octaves));
 }
 
-float terrain_height(float2 xz, float octaves)
+// Local space. Near the edges the height sinks down to the bottom of the patch, so
+// patches end without walls and melt into whatever is next to them.
+float terrain_height(Terrain_Patch_Gpu tp, float2 xz, float octaves)
 {
-    Terrain_Gpu tr = u.terrain;
-    return tr.ground_height + tr.height * fbm(xz * tr.scale, octaves);
+    float2 edge = tp.bound_half.xz - abs(xz);
+    float mask = smoothstep(0.0, tp.falloff, min(edge.x, edge.y));
+    return lerp(-tp.depth, tp.height * fbm(tp, xz * tp.scale, octaves), mask);
 }
 
-// Grass on flat ground, rock on steep slopes, snow up high.
-float3 terrain_color(float3 p, float3 n)
+float sdf_terrain_patch(float3 p, Terrain_Patch_Gpu tp, float pixel)
 {
-    Terrain_Gpu tr = u.terrain;
+    float3 q = to_local(p, tp.pos, tp.rot);
+    float bound = sdf_box(q - tp.bound_center, tp.bound_half);
+    if (bound > bound_margin())
+        return bound;
 
+    // Height above the terrain is not a true distance - on a slope the surface is
+    // closer to the side than straight down - so it is scaled down to stay safe.
+    float h = terrain_height(tp, q.xz, terrain_octaves(tp, pixel, tp.octaves));
+    return max((q.y - h) * u.march.terrain_step, bound);
+}
+
+// Grass on flat ground, rock on steep slopes, snow up high. `n` is in world space,
+// `q` in the patch's local space.
+float3 terrain_color(Terrain_Patch_Gpu tp, float3 q, float3 n)
+{
     // `n.y` is 1 on flat ground and goes to 0 as it gets steeper.
-    float rock = 1.0 - smoothstep(tr.rock_slope - 0.1, tr.rock_slope + 0.1, n.y);
-    float3 col = lerp(tr.grass, tr.rock, rock);
+    float rock = 1.0 - smoothstep(tp.rock_slope - 0.1, tp.rock_slope + 0.1, n.y);
+    float3 col = lerp(tp.grass, tp.rock, rock);
 
-    float snow = smoothstep(tr.snow_height, tr.snow_height + 1.0, p.y) * (1.0 - rock);
-    return lerp(col, tr.snow, snow);
+    float snow = smoothstep(tp.snow_height, tp.snow_height + 1.0, q.y) * (1.0 - rock);
+    return lerp(col, tp.snow, snow);
 }
 
 // >---------------------------------------------------------------------- Scene
@@ -286,34 +327,44 @@ struct Surface
 
     // 0 = primitive, 1 = terrain. Used to pick the color in `fragment_main`.
     float terrain_weight;
+
+    // The patch that makes up most of the terrain here, its normal and colors are used.
+    uint terrain_patch;
 };
 
-Surface scene(float3 p, float terrain_octaves)
+// `pixel` is the world size of a pixel at `p`, for the terrain's level of detail.
+Surface scene(float3 p, float pixel)
 {
-    Surface s = { 1e10, float3(0.0), false };
+    Surface s = { 1e10, float3(0.0), 0.0, 0 };
 
     for (uint i = 0; i < u.primitive_count; i++)
     {
         Primitive_Gpu prim = u.primitives[i];
 
-        float2 r = smin(s.dist, sdf_primitive(p, prim), u.smooth_k);
+        float d = length(p - prim.pos) - prim.bound;
+        if (d <= bound_margin())
+            d = sdf_primitive(p, prim);
+
+        float2 r = smin(s.dist, d, u.smooth_k);
         s.dist = r.x;
         s.color = lerp(s.color, prim.color, r.y);
     }
 
-    // Height above the terrain is not a true distance - on a slope the surface is
-    // closer to the side than straight down - so it is scaled down to stay safe.
-    float terrain = (p.y - terrain_height(p.xz, terrain_octaves)) * u.march.terrain_step;
-    float2 r = smin(s.dist, terrain, u.smooth_k);
-    s.dist = r.x;
-    s.terrain_weight = r.y;
+    for (uint i = 0; i < u.terrain_patch_count; i++)
+    {
+        float2 r = smin(s.dist, sdf_terrain_patch(p, u.terrain_patches[i], pixel), u.smooth_k);
+        s.dist = r.x;
+        s.terrain_weight = lerp(s.terrain_weight, 1.0, r.y);
+        if (r.y > 0.5)
+            s.terrain_patch = i;
+    }
 
     return s;
 }
 
-float scene_distance(float3 p, float terrain_octaves)
+float scene_distance(float3 p, float pixel)
 {
-    return scene(p, terrain_octaves).dist;
+    return scene(p, pixel).dist;
 }
 
 // >------------------------------------------------------------------ Rendering
@@ -327,7 +378,7 @@ float raymarch(float3 ro, float3 rd)
 
     for (int i = 0; i < u.march.max_steps && t < u.march.max_dist; i++)
     {
-        float d = scene_distance(ro + rd * t, terrain_octaves(t, u.terrain.octaves));
+        float d = scene_distance(ro + rd * t, pixel_size(t));
 
         // Far away a pixel covers more of the world, so a hit can be looser.
         if (d < u.march.surf_eps * t)
@@ -340,10 +391,11 @@ float raymarch(float3 ro, float3 rd)
 
 // The normal is the gradient of the distance. Tetrahedron trick: 4 samples, not 6.
 // Spacing grows with distance, so far terrain doesn't shimmer.
-float3 calc_normal(float3 p, float t, float o)
+float3 calc_normal(float3 p, float t)
 {
     const float2 k = float2(1.0, -1.0);
     float e = u.march.normal_eps * max(t, 1.0);
+    float o = pixel_size(t);
 
     return normalize(k.xyy * scene_distance(p + k.xyy * e, o) + k.yyx * scene_distance(p + k.yyx * e, o) +
                      k.yxy * scene_distance(p + k.yxy * e, o) + k.xxx * scene_distance(p + k.xxx * e, o));
@@ -352,27 +404,30 @@ float3 calc_normal(float3 p, float t, float o)
 // Normal of the height field alone, with detail the march never sees. Kept out of
 // `calc_normal`, because where the terrain blends with a primitive the detailed
 // surface no longer passes through the hit point and the gradient flips.
-float3 terrain_normal(float2 xz, float t)
+// Takes and returns world space.
+float3 terrain_normal(Terrain_Patch_Gpu tp, float3 p, float t)
 {
+    float2 xz = to_local(p, tp.pos, tp.rot).xz;
     float e = u.march.normal_eps * max(t, 1.0);
-    float o = terrain_octaves(t, u.terrain.normal_octaves);
+    float o = terrain_octaves(tp, pixel_size(t), tp.normal_octaves);
     float2 dx = float2(e, 0.0);
 
-    return normalize(float3(terrain_height(xz - dx.xy, o) - terrain_height(xz + dx.xy, o), 2.0 * e,
-                            terrain_height(xz - dx.yx, o) - terrain_height(xz + dx.yx, o)));
+    float3 n = float3(terrain_height(tp, xz - dx.xy, o) - terrain_height(tp, xz + dx.xy, o), 2.0 * e,
+                      terrain_height(tp, xz - dx.yx, o) - terrain_height(tp, xz + dx.yx, o));
+    return normalize(quat_rotate(tp.rot, n));
 }
 
 // Marches towards the light. `d / t` is roughly the angle by which the ray missed
 // a surface, the closer the miss the darker the penumbra.
 // Returns 0 when fully in shadow, 1 when fully lit.
-float soft_shadow(float3 ro, float3 rd, float t_max, float octaves)
+float soft_shadow(float3 ro, float3 rd, float t_max, float pixel)
 {
     float res = 1.0;
     float t = 0.0;
 
     for (int i = 0; i < u.march.shadow_steps && t < t_max; i++)
     {
-        float d = scene_distance(ro + rd * t, octaves);
+        float d = scene_distance(ro + rd * t, pixel);
         if (d < u.march.surf_eps)
             return 0.0;
 
@@ -407,7 +462,7 @@ float3 sky_color(float3 rd)
     return col;
 }
 
-float3 shade(float3 p, float3 n, float3 albedo, float octaves)
+float3 shade(float3 p, float3 n, float3 albedo, float pixel)
 {
     // Light from the sky in the direction of the normal, so shadows get a blue
     // tint. Faces pointing down get less of it.
@@ -434,7 +489,7 @@ float3 shade(float3 p, float3 n, float3 albedo, float octaves)
             continue;
 
         // Starting a bit off the surface, so the ray doesn't hit it right away.
-        float shadow = soft_shadow(p + n * 0.01, to_light, light_dist, octaves);
+        float shadow = soft_shadow(p + n * 0.01, to_light, light_dist, pixel);
         light += l.color * n_dot_l * attenuation * shadow;
     }
 
@@ -462,13 +517,22 @@ float4 fragment_main(Vertex_Output input) : SV_Target
     else if (t > 0.0)
     {
         float3 p = ro + rd * t;
-        float octaves = terrain_octaves(t, u.terrain.octaves);
-        Surface s = scene(p, octaves);
-        float3 n = normalize(lerp(calc_normal(p, t, octaves), terrain_normal(p.xz, t), s.terrain_weight));
+        float pixel = pixel_size(t);
+        Surface s = scene(p, pixel);
+        float3 n = calc_normal(p, t);
+        float3 albedo = s.color;
 
-        // Terrain color depends on the normal, so it is picked here and not in `scene`.
-        float3 albedo = lerp(s.color, terrain_color(p, n), s.terrain_weight);
-        col = shade(p, n, albedo, octaves);
+        if (s.terrain_weight > 0.0)
+        {
+            Terrain_Patch_Gpu tp = u.terrain_patches[s.terrain_patch];
+            n = normalize(lerp(n, terrain_normal(tp, p, t), s.terrain_weight));
+
+            // Terrain color depends on the normal, so it is picked here and not in `scene`.
+            float3 q = to_local(p, tp.pos, tp.rot);
+            albedo = lerp(s.color, terrain_color(tp, q, n), s.terrain_weight);
+        }
+
+        col = shade(p, n, albedo, pixel);
 
         // Fog hides ~63% of the surface color at `fog_distance`.
         float fog = t / u.sky.fog_distance;

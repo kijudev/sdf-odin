@@ -7,6 +7,7 @@ Kind :: enum {
 	Camera,
 	Transform,
 	Primitive,
+	Terrain_Patch,
 	Light,
 
 	// stashes
@@ -16,7 +17,7 @@ Kind :: enum {
 	Settings,
 }
 
-PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Primitive, .Light}
+PART_KINDS :: bit_set[Kind]{.Camera, .Transform, .Primitive, .Terrain_Patch, .Light}
 
 World :: ecs.World(Kind)
 Stuff :: ecs.Stuff(Kind)
