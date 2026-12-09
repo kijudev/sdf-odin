@@ -3,11 +3,11 @@ package game
 Sky :: struct {
 	horizon:        Color,
 	zenith:         Color,
-	fog_distance:   f32 `min:"1" max:"500"`,
-	ambient:        f32 `min:"0" max:"2"`,
-	sun_sharpness:  f32 `min:"10" max:"5000"`,
-	glow_strength:  f32 `min:"0" max:"1"`,
-	glow_sharpness: f32 `min:"1" max:"64"`,
+	fog_distance:   f32,
+	ambient:        f32,
+	sun_sharpness:  f32,
+	glow_strength:  f32,
+	glow_sharpness: f32,
 }
 
 SKY_DEFAULT :: Sky {

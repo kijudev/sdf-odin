@@ -20,15 +20,12 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 		renderer_destroy((^Renderer)(stash))
 	})
 
-	ecs.register_stash(world, .Ui, Ui, proc(stash: rawptr) {
-		imgui_inspector_destroy(&(^Ui)(stash).inspector)
-	})
+	ecs.register_stash(world, .Ui, Ui)
 
 	ecs.register_stash(world, .Settings, Settings)
 
 	ecs.write_stash(world, .Platform, Platform).window = window
 	renderer_init(ecs.write_stash(world, .Renderer, Renderer), window)
-	imgui_inspector_init(&ecs.write_stash(world, .Ui, Ui).inspector)
 
 	ecs.write_stash(world, .Settings, Settings)^ = SETTINGS_DEFAULT
 

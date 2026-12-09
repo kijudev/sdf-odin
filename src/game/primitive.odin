@@ -4,28 +4,28 @@ import "../../libs/ecs"
 import "core:math/linalg"
 
 Sphere :: struct {
-	radius: f32 `min:"0"`,
+	radius: f32,
 }
 
 Box :: struct {
-	half_extents: Vec3 `min:"0"`,
+	half_extents: Vec3,
 }
 
 Torus :: struct {
-	major_radius: f32 `min:"0"`,
-	minor_radius: f32 `min:"0"`,
+	major_radius: f32,
+	minor_radius: f32,
 }
 
 // Vertical.
 Capsule :: struct {
-	half_height: f32 `min:"0"`,
-	radius:      f32 `min:"0"`,
+	half_height: f32,
+	radius:      f32,
 }
 
 // Vertical.
 Cylinder :: struct {
-	half_height: f32 `min:"0"`,
-	radius:      f32 `min:"0"`,
+	half_height: f32,
+	radius:      f32,
 }
 
 Shape :: union #no_nil {

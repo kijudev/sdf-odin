@@ -6,31 +6,31 @@ import "../../libs/ecs"
 // so the hills move and turn with the Transform.
 Terrain_Patch :: struct {
 	// Half the footprint, local X and Z.
-	half_size:      Vec2 `min:"0.1" max:"200"`,
-	height:         f32 `min:"0" max:"50"`,
+	half_size:      Vec2,
+	height:         f32,
 
 	// How far the patch reaches below its origin, the edges sink down to it.
-	depth:          f32 `min:"0" max:"50"`,
+	depth:          f32,
 
 	// Width of the band along the edges where the height fades down to `depth`.
-	falloff:        f32 `min:"0.01" max:"100"`,
+	falloff:        f32,
 
 	// How many noise cells fit in one world unit. Smaller = wider hills.
-	scale:          f32 `min:"0.001" max:"0.5"`,
+	scale:          f32,
 
 	// Each octave's amplitude is multiplied by this. Higher = rougher terrain.
-	gain:           f32 `min:"0" max:"1"`,
-	octaves:        i32 `min:"1" max:"16"`,
+	gain:           f32,
+	octaves:        i32,
 
 	// Normals use more octaves than the shape, so lighting shows detail the
 	// raymarch doesn't have to pay for.
-	normal_octaves: i32 `min:"1" max:"16"`,
+	normal_octaves: i32,
 	seed:           u32,
 	grass:          Color,
 	rock:           Color,
 
 	// Ground with a normal less upright than this is rock.
-	rock_slope:     f32 `min:"0" max:"1"`,
+	rock_slope:     f32,
 	snow:           Color,
 
 	// Local, above the patch's origin.

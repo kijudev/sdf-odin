@@ -1,19 +1,19 @@
 package game
 
 March :: struct {
-	max_steps:    i32 `min:"1" max:"1024"`,
-	max_dist:     f32 `min:"1" max:"500"`,
+	max_steps:    i32,
+	max_dist:     f32,
 
 	// A hit is closer than this times the distance along the ray.
-	surf_eps:     f32 `min:"0.0001" max:"0.01"`,
+	surf_eps:     f32,
 
 	// Heightfields overestimate the distance on slopes. Lower = safer but slower.
-	terrain_step: f32 `min:"0.05" max:"1"`,
-	shadow_steps: i32 `min:"1" max:"512"`,
+	terrain_step: f32,
+	shadow_steps: i32,
 
 	// Higher = sharper shadow edges.
-	shadow_k:     f32 `min:"1" max:"64"`,
-	normal_eps:   f32 `min:"0.0001" max:"0.01"`,
+	shadow_k:     f32,
+	normal_eps:   f32,
 }
 
 MARCH_DEFAULT :: March {
