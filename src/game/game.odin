@@ -6,23 +6,23 @@ import sdl "vendor:sdl3"
 init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.world_init(world)
 
-	ecs.register_part(world, .Camera, Camera)
-	ecs.register_part(world, .Transform, Transform)
-	ecs.register_part(world, .Primitive, Primitive)
-	ecs.register_part(world, .Terrain_Patch, Terrain_Patch)
-	ecs.register_part(world, .Light, Light)
+	ecs.world_register_part(world, .Camera, Camera)
+	ecs.world_register_part(world, .Transform, Transform)
+	ecs.world_register_part(world, .Primitive, Primitive)
+	ecs.world_register_part(world, .Terrain_Patch, Terrain_Patch)
+	ecs.world_register_part(world, .Light, Light)
 
-	ecs.register_stash(world, .Platform, Platform, proc(stash: rawptr) {
+	ecs.world_register_stash(world, .Platform, Platform, proc(stash: rawptr) {
 		delete((^Platform)(stash).events)
 	})
 
-	ecs.register_stash(world, .Renderer, Renderer, proc(stash: rawptr) {
+	ecs.world_register_stash(world, .Renderer, Renderer, proc(stash: rawptr) {
 		renderer_destroy((^Renderer)(stash))
 	})
 
-	ecs.register_stash(world, .Ui, Ui)
+	ecs.world_register_stash(world, .Ui, Ui)
 
-	ecs.register_stash(world, .Settings, Settings)
+	ecs.world_register_stash(world, .Settings, Settings)
 
 	ecs.write_stash(world, .Platform, Platform).window = window
 	renderer_init(ecs.write_stash(world, .Renderer, Renderer), window)
