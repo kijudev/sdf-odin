@@ -3,13 +3,10 @@ package game
 import "../../libs/ecs"
 
 Kind :: enum {
-	// parts
 	Camera,
 	Transform,
 	Edit,
 	Light,
-
-	// stashes
 	Platform,
 	Renderer,
 	Ui,

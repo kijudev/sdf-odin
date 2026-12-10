@@ -17,7 +17,6 @@ VEC3_FORWARD :: Vec3{0, 0, -1}
 
 QUAT_IDENTITY :: Quat(1)
 
-// A zero or drifted quaternion would collapse or scale the SDF.
 quat_normalize_or_identity :: proc(q: Quat) -> Quat {
 	len_sq := real(q) * real(q) + imag(q) * imag(q) + jmag(q) * jmag(q) + kmag(q) * kmag(q)
 	if len_sq < 1e-12 do return QUAT_IDENTITY

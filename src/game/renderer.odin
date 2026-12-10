@@ -21,16 +21,16 @@ Light_Gpu :: struct {
 #assert(size_of(Light_Gpu) == 32)
 
 Frag_Uniforms :: struct {
-	resolution:      Vec2,
-	time:            f32,
-	edit_count:      u32,
-	camera:          Camera_Gpu,
-	sky:             Sky_Gpu,
-	march:           March_Gpu,
-	light_count:     u32,
-	_pad:            [3]f32,
-	edits:           [MAX_EDITS]Edit_Gpu,
-	lights:          [MAX_LIGHTS]Light_Gpu,
+	resolution:  Vec2,
+	time:        f32,
+	edit_count:  u32,
+	camera:      Camera_Gpu,
+	sky:         Sky_Gpu,
+	march:       March_Gpu,
+	light_count: u32,
+	_pad:        [3]f32,
+	edits:       [MAX_EDITS]Edit_Gpu,
+	lights:      [MAX_LIGHTS]Light_Gpu,
 }
 
 Renderer :: struct {
@@ -120,18 +120,14 @@ renderer_draw :: proc(
 		copy(uniforms.edits[:], edits[:edit_count])
 		uniforms.edit_count = u32(edit_count)
 
-
 		light_count := min(len(lights), MAX_LIGHTS)
 		copy(uniforms.lights[:], lights[:light_count])
 		uniforms.light_count = u32(light_count)
 
 		sdl.PushGPUFragmentUniformData(cmd, 0, &uniforms, size_of(uniforms))
 
-		// Uploads ImGui buffers with a copy pass, so it can't happen inside the render pass.
 		draw_data := imgui.GetDrawData()
 
-		// The window can shrink between ImGui's frame start and here, ImGui would then set a
-		// viewport bigger than the swapchain.
 		scale := draw_data.FramebufferScale
 		draw_data.DisplaySize.x = min(draw_data.DisplaySize.x, f32(w) / scale.x)
 		draw_data.DisplaySize.y = min(draw_data.DisplaySize.y, f32(h) / scale.y)
@@ -159,17 +155,14 @@ renderer_draw :: proc(
 
 // >-------------------------------------------------------------------- Systems
 
-// Draws from the first camera, nothing if there is none.
-render_system :: proc(stuff: Stuff) {
-	_ = ecs.write_stash(stuff, .Ui, Ui)
+system_render :: proc(stuff: Stuff) {
 	imgui.Render()
 
-	camera_query := ecs.query_make(stuff, {.Camera, .Transform}, {})
-	if _, ok := ecs.query_iter(&camera_query); !ok do return
+	camera, pos, ok := camera_first(stuff)
+	if !ok do return
 
-	camera := ecs.get_part(&camera_query, .Camera, Camera)
 	gpu_camera := Camera_Gpu {
-		pos          = ecs.get_part(&camera_query, .Transform, Transform).pos,
+		pos          = pos,
 		focal_length = camera.focal_length,
 		forward      = camera_forward(camera),
 		right        = camera_right(camera),
@@ -186,7 +179,7 @@ render_system :: proc(stuff: Stuff) {
 	sorted := make([dynamic]Sorted_Edit, context.temp_allocator)
 	edit_query := ecs.query_make(stuff, {.Edit, .Transform}, {})
 
-	for thing in ecs.query_iter(&edit_query) {
+	for thing in ecs.iter(&edit_query) {
 		edit := ecs.get_part(&edit_query, .Edit, Edit)
 		transform := ecs.get_part(&edit_query, .Transform, Transform)
 		append(&sorted, Sorted_Edit{edit.order, u32(thing.idx), transform, edit})
@@ -196,35 +189,28 @@ render_system :: proc(stuff: Stuff) {
 		return a.order != b.order ? a.order < b.order : a.idx < b.idx
 	})
 
-	edits: [MAX_EDITS]Edit_Gpu
-	edit_count := min(len(sorted), MAX_EDITS)
-	for e, i in sorted[:edit_count] do edits[i] = edit_gpu(e.transform, e.edit)
+	edits := make([]Edit_Gpu, len(sorted), context.temp_allocator)
+	for e, i in sorted do edits[i] = edit_gpu(e.transform, e.edit)
 
-	lights: [MAX_LIGHTS]Light_Gpu
-	light_count := 0
-
+	lights := make([dynamic]Light_Gpu, context.temp_allocator)
 	light_query := ecs.query_make(stuff, {.Light}, {})
-	for thing in ecs.query_iter(&light_query) {
-		if light_count == MAX_LIGHTS do break
 
+	for thing in ecs.iter(&light_query) {
 		light := ecs.get_part(&light_query, .Light, Light)
-		pos_or_dir: Vec3
+		gpu := Light_Gpu {
+			kind  = light.kind,
+			color = light.color * light.intensity,
+		}
 
 		switch light.kind {
 		case .Directional:
-			pos_or_dir = linalg.normalize(light.dir)
+			gpu.pos_or_dir = linalg.normalize(light.dir)
 		case .Point:
 			transform, _ := ecs.get_part(stuff, thing, .Transform, Transform)
-			pos_or_dir = transform.pos
+			gpu.pos_or_dir = transform.pos
 		}
 
-		lights[light_count] = {
-			pos_or_dir = pos_or_dir,
-			kind       = light.kind,
-			color      = light.color * light.intensity,
-		}
-
-		light_count += 1
+		append(&lights, gpu)
 	}
 
 	renderer_draw(
@@ -232,7 +218,7 @@ render_system :: proc(stuff: Stuff) {
 		ecs.get_stash(stuff, .Platform, Platform).t,
 		gpu_camera,
 		ecs.get_stash(stuff, .Settings, Settings),
-		edits[:edit_count],
-		lights[:light_count],
+		edits,
+		lights[:],
 	)
 }

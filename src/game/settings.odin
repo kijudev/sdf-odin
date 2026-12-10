@@ -1,6 +1,5 @@
 package game
 
-// Everything the scene window edits. Only the renderer reads it.
 Settings :: struct {
 	sky:   Sky,
 	march: March,

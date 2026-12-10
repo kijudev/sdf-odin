@@ -35,19 +35,15 @@ Gizmo :: struct {
 	local:           bool,
 	hot:             Gizmo_Handle,
 	active:          Gizmo_Handle,
-
-	// Captured when a drag starts, every frame of the drag rebuilds from these.
 	start_transform: Transform,
 	start_primitive: Primitive,
 	start_mouse:     Vec2,
 	start_hit:       Vec3,
 	axis:            Vec3,
-
-	// Rotate only, the screen direction that turns the ring forward.
 	tangent:         Vec2,
 }
 
-gizmo_system :: proc(stuff: Stuff) {
+system_gizmo :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 	platform := ecs.write_stash(stuff, .Platform, Platform)
 	g := &ui.gizmo
@@ -68,7 +64,7 @@ gizmo_system :: proc(stuff: Stuff) {
 	}
 
 	thing := ui.selected
-	if thing == {} || !ecs.is_alive(stuff, thing) || ecs.has(stuff, thing, .Camera) {
+	if !ecs.is_alive(stuff, thing) || ecs.has(stuff, thing, .Camera) {
 		g.hot, g.active = .None, .None
 		return
 	}
@@ -77,16 +73,15 @@ gizmo_system :: proc(stuff: Stuff) {
 	edit, has_edit := ecs.get_part(stuff, thing, .Edit, Edit)
 	if !has_transform || (g.mode == .Scale && !has_edit) do return
 
-	camera_query := ecs.query_make(stuff, {.Camera, .Transform}, {})
-	if _, ok := ecs.query_iter(&camera_query); !ok do return
-	camera := ecs.get_part(&camera_query, .Camera, Camera)
+	camera, camera_pos, has_camera := camera_first(stuff)
+	if !has_camera do return
 
 	width, height: i32
 	sdl.GetWindowSize(platform.window, &width, &height)
 
 	view := View {
 		camera     = camera,
-		pos        = ecs.get_part(&camera_query, .Transform, Transform).pos,
+		pos        = camera_pos,
 		resolution = {f32(width), f32(height)},
 		dpi        = imgui.GetStyle().FontScaleDpi,
 	}
@@ -111,7 +106,6 @@ gizmo_system :: proc(stuff: Stuff) {
 
 			gizmo_begin(g, view, layout, handle, mouse, ring_point, transform, edit.primitive)
 
-			// So the click doesn't also select whatever is behind the handle.
 			ordered_remove(&platform.events, i)
 			break
 		}
@@ -139,8 +133,6 @@ View :: struct {
 Layout :: struct {
 	pos:     Vec3,
 	center:  Vec2,
-
-	// World length of an axis, so the gizmo keeps its size on screen.
 	length:  f32,
 	axes:    [3]Vec3,
 	tips:    [3]Vec2,
@@ -156,7 +148,6 @@ gizmo_layout :: proc(view: View, g: Gizmo, transform: Transform) -> (layout: Lay
 	layout.length =
 		GIZMO_SIZE * view.dpi * 2 * depth / (view.camera.focal_length * view.resolution.y)
 
-	// Scale edits the primitive, which only has local axes.
 	local := g.local || g.mode == .Scale
 	rot := quat_normalize_or_identity(transform.rot)
 
@@ -167,7 +158,6 @@ gizmo_layout :: proc(view: View, g: Gizmo, transform: Transform) -> (layout: Lay
 
 		tip, on_screen := to_screen(view, layout.pos + layout.axes[i] * layout.length)
 
-		// An axis pointing at the camera is a dot, too small to aim at.
 		short := linalg.length(tip - layout.center) < GIZMO_SIZE * view.dpi * 0.15
 		layout.tips[i] = tip
 		layout.visible[i] = on_screen && !short
@@ -379,7 +369,6 @@ ring_point_at :: proc(layout: Layout, axis, k: int) -> Vec3 {
 	return layout.pos + (u * math.cos(angle) + v * math.sin(angle)) * layout.length
 }
 
-// The half of a ring facing the camera, the back half is drawn faint and can't be grabbed.
 @(private = "file")
 is_front :: proc(view: View, layout: Layout, p: Vec3) -> bool {
 	return linalg.dot(p - layout.pos, view.pos - layout.pos) >= 0
@@ -395,7 +384,6 @@ mouse_ray :: proc(view: View, mouse: Vec2) -> (ro, rd: Vec3) {
 	return camera_screen_ray(view.camera, view.pos, mouse, view.resolution)
 }
 
-// The point on the line through `origin` along `axis` closest to the ray.
 @(private = "file")
 closest_on_axis :: proc(origin, axis, ro, rd: Vec3) -> (Vec3, bool) {
 	b := linalg.dot(axis, rd)

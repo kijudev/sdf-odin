@@ -3,26 +3,12 @@ package game
 March :: struct {
 	max_steps:      i32,
 	max_dist:       f32,
-
-	// A hit is closer than this times the distance along the ray.
 	surf_eps:       f32,
-
 	shadow_steps:   i32,
-
-	// Higher = sharper shadow edges.
 	shadow_k:       f32,
-
-	// Shadow rays see pixels this many times bigger, so displacement drops octaves that soft
-	// shadows can't show anyway. Each doubling drops one.
 	shadow_lod:     f32,
 	normal_eps:     f32,
-
-	// Displacement octaves smaller than this many pixels on screen are skipped. Lower = more
-	// detail further away, but slower and more shimmer.
 	lod_pixels:     f32,
-
-	// The shading normal uses this many more displacement octaves than the shape, so lighting
-	// shows detail the march doesn't have to pay for.
 	normal_octaves: i32,
 }
 

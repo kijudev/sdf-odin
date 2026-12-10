@@ -47,6 +47,14 @@ packing a handle into a `u32`.
 `handle_pool_*` ones, except `thing_pool_init`, which fixes the tag and adds a default
 capacity. See [Handles](#handles) for the pool design.
 
+- `iter_alive` walks the slots in order and skips dead ones, so it costs the high-water mark,
+  not the alive count. Kills while iterating are safe; spawns are seen only past the iterator.
+  It's for tooling (inspectors, saving), use queries for game logic.
+- `get_part_kinds` returns the thing's archetype, `{}` for a dead or stale thing.
+- `get_hierarchy_kinds` checks each registered hierarchy for the thing, nothing is stored per
+  thing. A thing is in a hierarchy while it has a parent or a child.
+- A restricted stuff masks both to its declared kinds, matching what `has` could ask.
+
 # Parts
 
 ## Part Set

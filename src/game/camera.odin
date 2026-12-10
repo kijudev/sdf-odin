@@ -53,6 +53,15 @@ camera_spawn :: proc(stuff: Stuff, pos, target: Vec3) -> Thing {
 	return thing
 }
 
+camera_first :: proc(stuff: Stuff) -> (camera: Camera, pos: Vec3, ok: bool) {
+	query := ecs.query_make(stuff, {.Camera, .Transform}, {})
+	if _, found := ecs.iter(&query); !found do return
+
+	camera = ecs.get_part(&query, .Camera, Camera)
+	pos = ecs.get_part(&query, .Transform, Transform).pos
+	return camera, pos, true
+}
+
 camera_forward :: proc(camera: Camera) -> Vec3 {
 	cp := math.cos(camera.pitch)
 	return {math.sin(camera.yaw) * cp, math.sin(camera.pitch), -math.cos(camera.yaw) * cp}
@@ -93,7 +102,6 @@ camera_screen_ray :: proc(
 	return pos, dir
 }
 
-// Returns false when `point` is behind the camera.
 camera_world_to_screen :: proc(
 	camera: Camera,
 	pos, point: Vec3,
@@ -116,13 +124,13 @@ camera_world_to_screen :: proc(
 
 // >-------------------------------------------------------------------- Systems
 
-camera_look_system :: proc(stuff: Stuff) {
+system_camera_look :: proc(stuff: Stuff) {
 	platform := ecs.get_stash(stuff, .Platform, Platform)
 	window := platform.window
 	events := platform.events
 
 	query := ecs.query_make(stuff, {.Camera}, {})
-	for _ in ecs.query_iter(&query) {
+	for _ in ecs.iter(&query) {
 		camera := ecs.write_part(&query, .Camera, Camera)
 
 		for ev in events {
@@ -148,14 +156,14 @@ camera_look_system :: proc(stuff: Stuff) {
 	}
 }
 
-camera_move_system :: proc(stuff: Stuff) {
+system_camera_move :: proc(stuff: Stuff) {
 	if ecs.get_stash(stuff, .Ui, Ui).wants_keyboard do return
 
 	dt := ecs.get_stash(stuff, .Platform, Platform).dt
 	keys := sdl.GetKeyboardState(nil)
 
 	query := ecs.query_make(stuff, {.Camera, .Transform}, {})
-	for _ in ecs.query_iter(&query) {
+	for _ in ecs.iter(&query) {
 		camera := ecs.get_part(&query, .Camera, Camera)
 		transform := ecs.write_part(&query, .Transform, Transform)
 
@@ -178,45 +186,33 @@ camera_move_system :: proc(stuff: Stuff) {
 	}
 }
 
-camera_pick_system :: proc(stuff: Stuff) {
+system_camera_pick :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 	platform := ecs.get_stash(stuff, .Platform, Platform)
+
+	camera, pos, ok := camera_first(stuff)
+	if !ok do return
 
 	width, height: i32
 	sdl.GetWindowSize(platform.window, &width, &height)
 
 	for event in platform.events {
-		if event.type != .MOUSE_BUTTON_DOWN do continue
-		if event.button.button != sdl.BUTTON_LEFT do continue
+		if event.type != .MOUSE_BUTTON_DOWN || event.button.button != sdl.BUTTON_LEFT do continue
 
-		query := ecs.query_make(stuff, {.Camera, .Transform}, {})
-		for _ in ecs.query_iter(&query) {
-			camera := ecs.get_part(&query, .Camera, Camera)
-			pos := ecs.get_part(&query, .Transform, Transform).pos
-
-			ro, rd := camera_screen_ray(
-				camera,
-				pos,
-				{event.button.x, event.button.y},
-				{f32(width), f32(height)},
-			)
-
-			thing, _ := pick(stuff, ro, rd)
-			ui.selected = thing
-		}
+		mouse := Vec2{event.button.x, event.button.y}
+		ro, rd := camera_screen_ray(camera, pos, mouse, {f32(width), f32(height)})
+		ui.selected = pick(stuff, ro, rd)
 	}
 }
 
-// The nearest edit whose bounding box the ray hits. Height displaced edits lose to the
-// others, because their box reaches up to the highest possible peak and would cover
-// primitives standing in a valley. Nil when it hits nothing.
+// Height displaced boxes reach up to the highest peak, so any other edit in them wins.
 @(private = "file")
-pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
+pick :: proc(stuff: Stuff, ro, rd: Vec3) -> Thing {
 	primitive_t, height_t := max(f32), max(f32)
 	primitive_thing, height_thing: Thing
 	query := ecs.query_make(stuff, {.Transform, .Edit}, {})
 
-	for candidate in ecs.query_iter(&query) {
+	for candidate in ecs.iter(&query) {
 		transform := ecs.get_part(&query, .Transform, Transform)
 		edit := ecs.get_part(&query, .Edit, Edit)
 		half_extents := edit_repeat_bounds(edit)
@@ -235,13 +231,9 @@ pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
 		}
 	}
 
-	if primitive_thing != {} do return primitive_thing, ro + rd * primitive_t
-	if height_thing != {} do return height_thing, ro + rd * height_t
-	return
+	return primitive_thing != {} ? primitive_thing : height_thing
 }
 
-// Slab test against a box centered on the origin. The distance to the entry point, or to
-// the exit point when the ray starts inside.
 @(private = "file")
 ray_box :: proc(ro, rd, half_extents: Vec3) -> (t: f32, ok: bool) {
 	inv := 1 / rd

@@ -3,7 +3,6 @@ package game
 import "../../libs/ecs"
 import sdl "vendor:sdl3"
 
-// Per-frame input from SDL.
 Platform :: struct {
 	window:     ^sdl.Window,
 	events:     [dynamic]sdl.Event,
@@ -12,7 +11,7 @@ Platform :: struct {
 	last_ticks: u64,
 }
 
-time_system :: proc(stuff: Stuff) {
+system_time :: proc(stuff: Stuff) {
 	platform := ecs.write_stash(stuff, .Platform, Platform)
 
 	now := sdl.GetTicksNS()

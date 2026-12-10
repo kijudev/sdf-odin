@@ -7,7 +7,6 @@ import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
-import "core:slice"
 import sdl "vendor:sdl3"
 
 // >------------------------------------------------------------------- Ui Stash
@@ -177,8 +176,7 @@ rgb :: proc(hex: u32) -> imgui.Vec4 {
 
 // >-------------------------------------------------------------------- Systems
 
-// Feeds events to ImGui and drops the ones it captured.
-ui_begin_system :: proc(stuff: Stuff) {
+system_ui_begin :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 	list := &ecs.write_stash(stuff, .Platform, Platform).events
 	io := imgui.GetIO()
@@ -207,7 +205,7 @@ ui_begin_system :: proc(stuff: Stuff) {
 	ui.wants_keyboard = io.WantCaptureKeyboard
 }
 
-ui_system :: proc(stuff: Stuff) {
+system_ui :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
 
 	imgui.SetNextWindowPos({10, 10}, .FirstUseEver)
@@ -238,7 +236,8 @@ ui_system :: proc(stuff: Stuff) {
 			ui.selected = thing
 		}
 
-		for thing in all_things(stuff) {
+		things := ecs.iter_alive(stuff)
+		for thing in ecs.iter(&things) {
 			label := fmt.ctprintf("%s###%d:%d", thing_label(stuff, thing), thing.idx, thing.gen)
 			if !imgui.TreeNodeEx(label, {.SpanAvailWidth, .FramePadding}) do continue
 
@@ -248,7 +247,7 @@ ui_system :: proc(stuff: Stuff) {
 	}
 	imgui.End()
 
-	if ui.selected != {} && ecs.is_alive(stuff, ui.selected) {
+	if ecs.is_alive(stuff, ui.selected) {
 		open := true
 
 		title := fmt.ctprintf("%s###selected", thing_label(stuff, ui.selected))
@@ -304,21 +303,6 @@ ui_controls :: proc(gizmo: Gizmo) {
 	imgui.EndTable()
 }
 
-// Every thing with at least one part, in spawn order.
-@(private = "file")
-all_things :: proc(stuff: Stuff) -> []Thing {
-	things := make([dynamic]Thing, context.temp_allocator)
-
-	for kind in PART_KINDS {
-		for thing in ecs.get_things(stuff, kind) {
-			if !slice.contains(things[:], thing) do append(&things, thing)
-		}
-	}
-
-	slice.sort_by(things[:], proc(a, b: Thing) -> bool {return a.idx < b.idx})
-	return things[:]
-}
-
 @(private = "file")
 thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 	light, is_light := ecs.get_part(stuff, thing, .Light, Light)
@@ -339,8 +323,7 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	ui_inspect_part(stuff, thing, .Edit, Edit, inspect_edit)
 	ui_inspect_part(stuff, thing, .Light, Light, inspect_light)
 
-	missing: bit_set[Kind]
-	for kind in PART_KINDS do if !ecs.has(stuff, thing, kind) do missing += {kind}
+	missing := PART_KINDS - ecs.get_part_kinds(stuff, thing)
 
 	imgui.BeginDisabled(missing == {})
 	if imgui.BeginCombo("##add_part", "Add part", {.NoArrowButton}) {
@@ -352,7 +335,6 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	}
 	imgui.EndDisabled()
 
-	// A second camera would never be drawn, only the first one is.
 	imgui.BeginDisabled(ecs.has(stuff, thing, .Camera))
 	if imgui.Button("Duplicate") do ui.selected = thing_duplicate(stuff, thing)
 	imgui.EndDisabled()
@@ -361,7 +343,6 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	if imgui.Button("Destroy") do ecs.kill_later(stuff, thing)
 }
 
-// Copies every part, the copy stays in the same place.
 @(private = "file")
 thing_duplicate :: proc(stuff: Stuff, thing: Thing) -> Thing {
 	dup := ecs.spawn(stuff)
@@ -373,21 +354,13 @@ thing_duplicate :: proc(stuff: Stuff, thing: Thing) -> Thing {
 	return dup
 }
 
-// In front of the first camera, so a new thing is in view instead of around the camera.
 @(private = "file")
 spawn_pos :: proc(stuff: Stuff) -> Vec3 {
-	query := ecs.query_make(stuff, {.Camera, .Transform}, {})
-	if _, ok := ecs.query_iter(&query); !ok do return {}
+	camera, pos, ok := camera_first(stuff)
+	if !ok do return {}
 
-	camera := ecs.get_part(&query, .Camera, Camera)
-	return(
-		ecs.get_part(&query, .Transform, Transform).pos +
-		camera_forward(camera) * SPAWN_DISTANCE \
-	)
+	return pos + camera_forward(camera) * 3
 }
-
-@(private = "file")
-SPAWN_DISTANCE :: 3
 
 @(private = "file")
 part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
@@ -560,7 +533,6 @@ inspect_repeat :: proc(e: ^Edit) {
 	imgui.DragInt3("count", &r.count, 0.05, 1, 64, "%d", {.ClampOnInput})
 	drag3("spacing", &r.spacing, 0)
 
-	// The spacing is pushed apart so copies don't overlap, show what it ends up as.
 	_, spacing := repeat_grid(e^)
 	if spacing != r.spacing do imgui.TextDisabled("used: %.3f %.3f %.3f", f64(spacing.x), f64(spacing.y), f64(spacing.z))
 
@@ -652,8 +624,6 @@ color :: proc(label: cstring, c: ^Color) {
 	imgui.ColorEdit3(label, (^[3]f32)(c), {.Float})
 }
 
-// Edited as XYZ Euler angles in degrees. Near +-90 on Y the other two can jump, the
-// rotation itself stays continuous.
 @(private = "file")
 inspect_quat :: proc(label: cstring, q: ^Quat) {
 	x, y, z := linalg.euler_angles_xyz_from_quaternion(q^)

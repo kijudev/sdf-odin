@@ -3,7 +3,6 @@ package game
 import "core:log"
 import sdl "vendor:sdl3"
 
-// Compiled from `shaders/` by `just shaders`, which `just build` runs first.
 SHADER_VERTEX :: #load("../../build/shaders/vertex.spv")
 SHADER_FRAGMENT :: #load("../../build/shaders/fragment.spv")
 
