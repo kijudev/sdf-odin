@@ -1,6 +1,7 @@
 package game
 
 import "../../libs/ecs"
+import "core:math/linalg"
 import sdl "vendor:sdl3"
 
 init :: proc(world: ^World, window: ^sdl.Window) {
@@ -26,7 +27,8 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.write_stash(world, .Platform, Platform).window = window
 	renderer_init(ecs.write_stash(world, .Renderer, Renderer), window)
 
-	ecs.write_stash(world, .Settings, Settings)^ = SETTINGS_DEFAULT
+	settings := ecs.write_stash(world, .Settings, Settings)
+	settings^ = SETTINGS_DEFAULT
 
 	ecs.world_schedule_exclusive(world, time_system, "time")
 	ecs.world_schedule_exclusive(world, ui_begin_system, "ui_begin")
@@ -37,7 +39,7 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.world_schedule_exclusive(world, ui_system, "ui")
 	ecs.world_schedule_exclusive(world, render_system, "render")
 
-	spawn_initial_scene(ecs.stuff_make_unrestricted(world))
+	spawn_asteroid_scene(ecs.stuff_make_unrestricted(world), settings)
 }
 
 frame :: proc(world: ^World, events: []sdl.Event) {
@@ -53,37 +55,67 @@ destroy :: proc(world: ^World) {
 	ecs.world_destroy(world)
 }
 
-spawn_initial_scene :: proc(stuff: Stuff) {
+// A field of asteroids from one repeated, displaced sphere, lit only by the sun.
+spawn_asteroid_scene :: proc(stuff: Stuff, settings: ^Settings) {
+	settings.sky = {
+		sun_sharpness  = 3000,
+		glow_strength  = 0.04,
+		glow_sharpness = 48,
+		fog_distance   = 140,
+	}
+	settings.march.max_dist = 200
+
+	camera_spawn(stuff, {0, 5, 40}, {0, 0, 0})
+
+	light_spawn(
+		stuff,
+		{},
+		Light {
+			kind = .Directional,
+			dir = {0.8, 0.3, 0.5},
+			color = {1.0, 0.96, 0.9},
+			intensity = 1.6,
+		},
+	)
+}
+
+spawn_hills_scene :: proc(stuff: Stuff) {
 	camera_spawn(stuff, {0, 6, 5}, {0, 0.5, 0})
 
-	// Grassy hills, rock on the steep sides and a little snow on the highest tops. Sunk by
-	// half its height, so the average ground is near y = 0.
-	hills := TERRAIN_PATCH_DEFAULT
-	hills.height = 10
-	hills.falloff = 4
-	hills.scale = 0.04
-	hills.gain = 0.5
-	hills.grass = {0.22, 0.4, 0.12}
-	hills.rock = {0.34, 0.3, 0.26}
-	hills.rock_slope = 0.75
-	hills.snow = {0.93, 0.95, 0.98}
-	hills.snow_height = 6.5
-
+	// Grassy hills. The box top sits at y = -5, the hills rise up to 10 above it.
 	edit_spawn(
 		stuff,
-		{0, -5, 0},
+		{0, -6, 0},
 		{
-			primitive = hills,
+			primitive = Box{{50, 1, 50}},
 			k = 0.1,
+			color = {0.22, 0.4, 0.12},
 			color_blend = 1,
 			color_noise = 0.35,
 			color_noise_scale = 0.5,
 			color_hue = 0.08,
+			displacement = {
+				kind = .Height,
+				amount = 10,
+				scale = 0.04,
+				gain = 0.5,
+				octaves = 6,
+				falloff = 4,
+				step = 0.5,
+			},
 		},
 	)
 
-	edit_spawn(stuff, {-0.6, 0.5, 0}, {primitive = Sphere{0.5}, k = 0.1, color = {0.9, 0.3, 0.3}, color_blend = 1})
-	edit_spawn(stuff, {0.6, 0.5, 0}, {primitive = Sphere{0.5}, k = 0.1, color = {0.3, 0.5, 0.9}, color_blend = 1})
+	edit_spawn(
+		stuff,
+		{-0.6, 0.5, 0},
+		{primitive = Sphere{0.5}, k = 0.1, color = {0.9, 0.3, 0.3}, color_blend = 1},
+	)
+	edit_spawn(
+		stuff,
+		{0.6, 0.5, 0},
+		{primitive = Sphere{0.5}, k = 0.1, color = {0.3, 0.5, 0.9}, color_blend = 1},
+	)
 
 	light_spawn(
 		stuff,

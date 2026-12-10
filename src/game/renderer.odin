@@ -9,7 +9,6 @@ import "core:slice"
 import sdl "vendor:sdl3"
 
 MAX_EDITS :: 16
-MAX_TERRAIN_PATCHES :: 16
 MAX_LIGHTS :: 8
 
 Light_Gpu :: struct {
@@ -31,7 +30,6 @@ Frag_Uniforms :: struct {
 	light_count:     u32,
 	_pad:            [3]f32,
 	edits:           [MAX_EDITS]Edit_Gpu,
-	terrain_patches: [MAX_TERRAIN_PATCHES]Terrain_Patch_Gpu,
 	lights:          [MAX_LIGHTS]Light_Gpu,
 }
 
@@ -94,7 +92,6 @@ renderer_draw :: proc(
 	camera: Camera_Gpu,
 	settings: Settings,
 	edits: []Edit_Gpu,
-	terrain_patches: []Terrain_Patch_Gpu,
 	lights: []Light_Gpu,
 ) {
 	cmd := sdl.AcquireGPUCommandBuffer(r.device)
@@ -123,7 +120,6 @@ renderer_draw :: proc(
 		copy(uniforms.edits[:], edits[:edit_count])
 		uniforms.edit_count = u32(edit_count)
 
-		copy(uniforms.terrain_patches[:], terrain_patches)
 
 		light_count := min(len(lights), MAX_LIGHTS)
 		copy(uniforms.lights[:], lights[:light_count])
@@ -201,23 +197,8 @@ render_system :: proc(stuff: Stuff) {
 	})
 
 	edits: [MAX_EDITS]Edit_Gpu
-	edit_count := 0
-	patches: [MAX_TERRAIN_PATCHES]Terrain_Patch_Gpu
-	patch_count := 0
-
-	for e in sorted {
-		if edit_count == MAX_EDITS do break
-
-		patch, is_terrain := e.edit.primitive.(Terrain_Patch)
-		if is_terrain {
-			if patch_count == MAX_TERRAIN_PATCHES do continue
-			patches[patch_count] = terrain_patch_gpu(e.transform, patch)
-		}
-
-		edits[edit_count] = edit_gpu(e.transform, e.edit, u32(patch_count))
-		edit_count += 1
-		if is_terrain do patch_count += 1
-	}
+	edit_count := min(len(sorted), MAX_EDITS)
+	for e, i in sorted[:edit_count] do edits[i] = edit_gpu(e.transform, e.edit)
 
 	lights: [MAX_LIGHTS]Light_Gpu
 	light_count := 0
@@ -252,7 +233,6 @@ render_system :: proc(stuff: Stuff) {
 		gpu_camera,
 		ecs.get_stash(stuff, .Settings, Settings),
 		edits[:edit_count],
-		patches[:patch_count],
 		lights[:light_count],
 	)
 }

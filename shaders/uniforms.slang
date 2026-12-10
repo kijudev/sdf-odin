@@ -1,23 +1,51 @@
-// Mirrors the *_Gpu structs on the Odin side, field for field.
+/*
+    Everything the CPU sends each frame. These structs mirror the
+    *_Gpu structs on the Odin side field for field, so any change here
+    has to be made there too. The constant buffer uses std140 layout:
+    a float3 or int3 starts on a 16 byte boundary, which is why the
+    small fields are packed right after them and padding fills the rest.
+*/
 
 static const uint KIND_SPHERE = 0;
 static const uint KIND_BOX = 1;
 static const uint KIND_TORUS = 2;
 static const uint KIND_CAPSULE = 3;
 static const uint KIND_CYLINDER = 4;
-static const uint KIND_TERRAIN = 5;
 
 static const uint OP_ADD = 0;
 static const uint OP_SUBTRACT = 1;
 static const uint OP_INTERSECT = 2;
 
-// Params meaning per kind:
-//   sphere:   x = radius
-//   box:      xyz = half extents
-//   torus:    x = major radius, y = minor radius
-//   capsule:  x = half height, y = radius (vertical)
-//   cylinder: x = half height, y = radius (vertical)
-//   terrain:  none, `patch` points into the terrain patches
+static const uint DISP_NONE = 0;
+static const uint DISP_HEIGHT = 1;
+static const uint DISP_VOLUME = 2;
+
+static const uint NOISE_COPY = 0;
+static const uint NOISE_EDIT = 1;
+static const uint NOISE_WORLD = 2;
+
+/*
+    An edit has one seed for everything random about it. Each use
+    adds its own offset, so the patterns don't repeat each other.
+    The hash mixes the seed well, so neighboring seeds are as
+    different as any two.
+*/
+static const uint SEED_COLOR = 0; // and +1 for the hue
+static const uint SEED_BUMP = 2;
+static const uint SEED_DISP = 3;
+static const uint SEED_REPEAT = 4; // and up to +4, one per random thing about a copy
+
+/*
+    Params meaning per kind:
+      sphere:   x = radius
+      box:      xyz = half extents
+      torus:    x = major radius, y = minor radius
+      capsule:  x = half height, y = radius (vertical)
+      cylinder: x = half height, y = radius (vertical)
+
+    `bound_half` is a box around the origin, in local space, that holds
+    one copy of the edit with its displacement.
+*/
 struct Edit_Gpu
 {
     float3 pos;
@@ -25,15 +53,33 @@ struct Edit_Gpu
     float4 params;
     float4 rot; // quaternion, xyz imaginary, w real
     float3 color;
-    float bound; // radius of a sphere around `pos` that holds the whole primitive
     uint op;
+    float3 bound_half;
     float k;
-    uint patch;
     float color_blend;
     float color_noise;
     float color_noise_scale;
     float color_hue;
+    float normal_noise;
+    float normal_noise_scale;
+    uint noise_space;
+    uint seed;
+    uint disp_kind;
+    float disp_amount;
+    float disp_scale;
+    float disp_gain;
+    int disp_octaves;
+    float disp_falloff;
+    float disp_step;
+    float rep_jitter;
+    int3 rep_count;
+    float rep_density;
+    float3 rep_spacing;
+    float rep_offset;
+    float rep_clump;
     float _pad0;
+    float _pad1;
+    float _pad2;
 };
 
 static const uint LIGHT_DIRECTIONAL = 0;
@@ -59,32 +105,6 @@ struct Camera_Gpu
     float _pad2;
 };
 
-// The bounding box is in local space.
-struct Terrain_Patch_Gpu
-{
-    float3 pos;
-    float scale;
-    float4 rot;
-    float3 bound_center;
-    float gain;
-    float3 bound_half;
-    float falloff;
-    float height;
-    float depth;
-    int octaves;
-    int normal_octaves;
-    float3 grass;
-    float rock_slope;
-    float3 rock;
-    float snow_height;
-    float3 snow;
-    uint seed;
-    float lod_pixels;
-    float _pad0;
-    float _pad1;
-    float _pad2;
-};
-
 struct Sky_Gpu
 {
     float3 horizon;
@@ -102,15 +122,18 @@ struct March_Gpu
     int max_steps;
     float max_dist;
     float surf_eps;
-    float terrain_step;
+    float shadow_lod;
     int shadow_steps;
     float shadow_k;
     float normal_eps;
-    float _pad;
+    float lod_pixels;
+    int normal_octaves;
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 
 static const uint MAX_EDITS = 16;
-static const uint MAX_TERRAIN_PATCHES = 16;
 static const uint MAX_LIGHTS = 8;
 
 struct Uniforms
@@ -126,7 +149,6 @@ struct Uniforms
     float _pad1;
     float _pad2;
     Edit_Gpu edits[MAX_EDITS];
-    Terrain_Patch_Gpu terrain_patches[MAX_TERRAIN_PATCHES];
     Light_Gpu lights[MAX_LIGHTS];
 };
 

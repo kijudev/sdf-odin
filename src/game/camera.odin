@@ -207,43 +207,36 @@ camera_pick_system :: proc(stuff: Stuff) {
 	}
 }
 
-// The nearest edit whose bounds the ray hits, a sphere for primitives and a box for terrain.
-// Primitives win over terrain, because a patch's box reaches up to the highest possible peak
-// and would cover primitives standing in a valley. Nil when it hits nothing.
+// The nearest edit whose bounding box the ray hits. Height displaced edits lose to the
+// others, because their box reaches up to the highest possible peak and would cover
+// primitives standing in a valley. Nil when it hits nothing.
 @(private = "file")
 pick :: proc(stuff: Stuff, ro, rd: Vec3) -> (thing: Thing, hit: Vec3) {
-	primitive_t, terrain_t := max(f32), max(f32)
-	primitive_thing, terrain_thing: Thing
+	primitive_t, height_t := max(f32), max(f32)
+	primitive_thing, height_thing: Thing
 	query := ecs.query_make(stuff, {.Transform, .Edit}, {})
 
 	for candidate in ecs.query_iter(&query) {
 		transform := ecs.get_part(&query, .Transform, Transform)
-		primitive := ecs.get_part(&query, .Edit, Edit).primitive
+		edit := ecs.get_part(&query, .Edit, Edit)
+		half_extents := edit_repeat_bounds(edit)
 
-		if patch, is_terrain := primitive.(Terrain_Patch); is_terrain {
-			center, half_extents := terrain_patch_bounds(patch)
+		inv := linalg.quaternion_inverse(quat_normalize_or_identity(transform.rot))
+		local_ro := linalg.quaternion128_mul_vector3(inv, ro - transform.pos)
+		local_rd := linalg.quaternion128_mul_vector3(inv, rd)
 
-			inv := linalg.quaternion_inverse(quat_normalize_or_identity(transform.rot))
-			local_ro := linalg.quaternion128_mul_vector3(inv, ro - transform.pos) - center
-			local_rd := linalg.quaternion128_mul_vector3(inv, rd)
+		t, ok := ray_box(local_ro, local_rd, half_extents)
+		if !ok do continue
 
-			t, ok := ray_box(local_ro, local_rd, half_extents)
-			if ok && t < terrain_t do terrain_t, terrain_thing = t, candidate
-			continue
+		if edit.displacement.kind == .Height {
+			if t < height_t do height_t, height_thing = t, candidate
+		} else {
+			if t < primitive_t do primitive_t, primitive_thing = t, candidate
 		}
-
-		radius := primitive_bound_radius(primitive)
-		oc := ro - transform.pos
-		b := linalg.dot(oc, rd)
-		disc := b * b - linalg.dot(oc, oc) + radius * radius
-		if disc < 0 do continue
-
-		t := -b - math.sqrt(disc)
-		if t > 0 && t < primitive_t do primitive_t, primitive_thing = t, candidate
 	}
 
 	if primitive_thing != {} do return primitive_thing, ro + rd * primitive_t
-	if terrain_thing != {} do return terrain_thing, ro + rd * terrain_t
+	if height_thing != {} do return height_thing, ro + rd * height_t
 	return
 }
 

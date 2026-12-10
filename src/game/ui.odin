@@ -467,7 +467,7 @@ inspect_camera :: proc(c: ^Camera) {
 }
 
 @(private = "file")
-PRIMITIVE_NAMES := [?]cstring{"Sphere", "Box", "Torus", "Capsule", "Cylinder", "Terrain patch"}
+PRIMITIVE_NAMES := [?]cstring{"Sphere", "Box", "Torus", "Capsule", "Cylinder"}
 
 @(private = "file")
 primitive_index :: proc(primitive: Primitive) -> int {
@@ -482,8 +482,6 @@ primitive_index :: proc(primitive: Primitive) -> int {
 		return 3
 	case Cylinder:
 		return 4
-	case Terrain_Patch:
-		return 5
 	}
 
 	return 0
@@ -497,7 +495,6 @@ inspect_edit :: proc(e: ^Edit) {
 		Torus{0.5, 0.15},
 		Capsule{0.5, 0.25},
 		Cylinder{0.5, 0.25},
-		TERRAIN_PATCH_DEFAULT,
 	}
 
 	index := primitive_index(e.primitive)
@@ -523,8 +520,6 @@ inspect_edit :: proc(e: ^Edit) {
 	case Cylinder:
 		drag("half_height", &s.half_height, 0)
 		drag("radius", &s.radius, 0)
-	case Terrain_Patch:
-		inspect_terrain_patch(&s)
 	}
 	imgui.Unindent()
 
@@ -542,25 +537,56 @@ inspect_edit :: proc(e: ^Edit) {
 	slider("color_noise", &e.color_noise, 0, 1)
 	drag("color_noise_scale", &e.color_noise_scale, 0)
 	slider("color_hue", &e.color_hue, 0, 1)
+	drag("normal_noise", &e.normal_noise, 0)
+	drag("normal_noise_scale", &e.normal_noise_scale, 0)
+	if imgui.BeginCombo("noise_space", fmt.ctprintf("%v", e.noise_space)) {
+		for space in Noise_Space {
+			if imgui.Selectable(fmt.ctprintf("%v", space), space == e.noise_space) do e.noise_space = space
+		}
+		imgui.EndCombo()
+	}
+	imgui.DragScalar("seed", .U32, &e.seed, 0.2)
+
+	imgui.SeparatorText("Displacement")
+	inspect_displacement(&e.displacement)
+
+	imgui.SeparatorText("Repeat")
+	inspect_repeat(e)
 }
 
 @(private = "file")
-inspect_terrain_patch :: proc(t: ^Terrain_Patch) {
-	imgui.SliderFloat2("half_size", &t.half_size, 0.1, 200, "%.3f", {.ClampOnInput})
-	slider("height", &t.height, 0, 50)
-	slider("depth", &t.depth, 0, 50)
-	slider("falloff", &t.falloff, 0.01, 100)
-	slider("scale", &t.scale, 0.001, 0.5)
-	slider("gain", &t.gain, 0, 1)
-	imgui.SliderInt("octaves", &t.octaves, 1, 16)
-	imgui.SliderInt("normal_octaves", &t.normal_octaves, 1, 16)
-	slider("lod_pixels", &t.lod_pixels, 0.25, 8)
-	imgui.DragScalar("seed", .U32, &t.seed, 0.2)
-	color("grass", &t.grass)
-	color("rock", &t.rock)
-	slider("rock_slope", &t.rock_slope, 0, 1)
-	color("snow", &t.snow)
-	drag("snow_height", &t.snow_height)
+inspect_repeat :: proc(e: ^Edit) {
+	r := &e.repeat
+	imgui.DragInt3("count", &r.count, 0.05, 1, 64, "%d", {.ClampOnInput})
+	drag3("spacing", &r.spacing, 0)
+
+	// The spacing is pushed apart so copies don't overlap, show what it ends up as.
+	_, spacing := repeat_grid(e^)
+	if spacing != r.spacing do imgui.TextDisabled("used: %.3f %.3f %.3f", f64(spacing.x), f64(spacing.y), f64(spacing.z))
+
+	slider("jitter", &r.jitter, 0, 0.9)
+	slider("thin", &r.thin, 0, 1)
+	slider("offset", &r.offset, 0, 1)
+	drag("clump", &r.clump, 0)
+}
+
+@(private = "file")
+inspect_displacement :: proc(d: ^Displacement) {
+	if imgui.BeginCombo("kind", fmt.ctprintf("%v", d.kind)) {
+		for kind in Displacement_Kind {
+			if imgui.Selectable(fmt.ctprintf("%v", kind), kind == d.kind) do d.kind = kind
+		}
+		imgui.EndCombo()
+	}
+
+	if d.kind == .None do return
+
+	drag("amount", &d.amount, 0)
+	drag("scale", &d.scale, 0.001)
+	slider("gain", &d.gain, 0, 1)
+	imgui.SliderInt("octaves", &d.octaves, 1, 16)
+	if d.kind == .Height do drag("falloff", &d.falloff, 0)
+	slider("step", &d.step, 0.05, 1)
 }
 
 @(private = "file")
@@ -593,10 +619,12 @@ inspect_march :: proc(m: ^March) {
 	imgui.SliderInt("max_steps", &m.max_steps, 1, 1024)
 	slider("max_dist", &m.max_dist, 1, 500)
 	slider("surf_eps", &m.surf_eps, 0.0001, 0.01, "%.4f")
-	slider("terrain_step", &m.terrain_step, 0.05, 1)
 	imgui.SliderInt("shadow_steps", &m.shadow_steps, 1, 512)
 	slider("shadow_k", &m.shadow_k, 1, 64)
+	slider("shadow_lod", &m.shadow_lod, 1, 16)
 	slider("normal_eps", &m.normal_eps, 0.0001, 0.01, "%.4f")
+	slider("lod_pixels", &m.lod_pixels, 0.25, 8)
+	imgui.SliderInt("normal_octaves", &m.normal_octaves, 0, 8)
 }
 
 // >------------------------------------------------------------------ Internals

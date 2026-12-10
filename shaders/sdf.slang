@@ -1,9 +1,7 @@
 import common;
 import march;
-import noise;
 import scene;
 import shading;
-import terrain;
 import uniforms;
 
 struct Vertex_Output
@@ -11,8 +9,14 @@ struct Vertex_Output
     float4 pos : SV_Position;
 };
 
-// One triangle bigger than the screen. A quad would have a diagonal seam where
-// pixels get shaded twice.
+/*
+    The whole image is drawn by the fragment shader, the vertex shader
+    only has to cover the screen. One triangle bigger than the screen
+    does that from 3 vertices with no vertex buffer: the vertex index
+    0, 1, 2 becomes uv (0,0), (2,0), (0,2), and the part outside the
+    screen is clipped away. A quad would have a diagonal seam where
+    pixels get shaded twice.
+*/
 [shader("vertex")]
 Vertex_Output vertex_main(uint vid: SV_VulkanVertexID)
 {
@@ -22,6 +26,16 @@ Vertex_Output vertex_main(uint vid: SV_VulkanVertexID)
     return o;
 }
 
+/*
+    One ray per pixel. `uv` is the pixel's position on the screen,
+    -1 to 1 vertically and wider horizontally to keep the aspect, and
+    the ray goes from the camera through that point of a screen
+    `focal_length` in front of it.
+
+    On a hit we shade the surface, tilt its normal by the bumps and
+    fade it into the sky with distance. Last the color goes from linear
+    light to the gamma the display expects.
+*/
 [shader("fragment")]
 float4 fragment_main(Vertex_Output input) : SV_Target
 {
@@ -44,23 +58,13 @@ float4 fragment_main(Vertex_Output input) : SV_Target
     {
         float3 p = ro + rd * t;
         float pixel = pixel_size(t);
-        Surface s = scene(p, pixel);
+        Surface s = scene(p, pixel, false);
         float3 n = calc_normal(p, t);
         float3 albedo = s.color;
 
-        if (s.terrain_weight > 0.0)
-        {
-            Edit_Gpu e = u.edits[s.terrain_edit];
-            Terrain_Patch_Gpu tp = u.terrain_patches[e.patch];
-            if (s.terrain_normal_weight > 0.0)
-                n = normalize(lerp(n, terrain_normal(tp, p, t), s.terrain_normal_weight));
-
-            // Terrain color depends on the normal, so it is picked here and not in `scene`.
-            float3 q = to_local(p, tp.pos, tp.rot);
-            float3 ground = noisy_color(terrain_color(tp, q, n), q, e.color_noise, e.color_noise_scale,
-                                        e.color_hue, pixel);
-            albedo = lerp(s.color, ground, s.terrain_weight);
-        }
+        // Only the part of the bump gradient along the surface tilts the normal, the part
+        // along the normal would just make it longer.
+        n = normalize(n - (s.bump - dot(s.bump, n) * n));
 
         col = shade(p, n, albedo, pixel);
 
