@@ -158,6 +158,7 @@ system_camera_look :: proc(stuff: Stuff) {
 
 system_camera_move :: proc(stuff: Stuff) {
 	if ecs.get_stash(stuff, .Ui, Ui).wants_keyboard do return
+	if sdl.GetModState() & sdl.KMOD_CTRL != {} do return
 
 	dt := ecs.get_stash(stuff, .Platform, Platform).dt
 	keys := sdl.GetKeyboardState(nil)
@@ -176,11 +177,11 @@ system_camera_move :: proc(stuff: Stuff) {
 		if keys[sdl.Scancode.D] do move += right
 		if keys[sdl.Scancode.A] do move -= right
 		if keys[sdl.Scancode.SPACE] do move += VEC3_UP
-		if keys[sdl.Scancode.LCTRL] do move -= VEC3_UP
+		if keys[sdl.Scancode.LSHIFT] do move -= VEC3_UP
 
 		if linalg.length(move) > 0 {
 			speed := camera.move_speed
-			if keys[sdl.Scancode.LSHIFT] do speed *= camera.fast_mult
+			if keys[sdl.Scancode.LALT] do speed *= camera.fast_mult
 			transform.pos += linalg.normalize(move) * speed * dt
 		}
 	}

@@ -16,6 +16,7 @@ Ui :: struct {
 	wants_keyboard: bool,
 	selected:       Thing,
 	gizmo:          Gizmo,
+	clipboard:      Maybe(Clipboard),
 }
 
 ui_init :: proc(device: ^sdl.GPUDevice, window: ^sdl.Window) {
@@ -225,16 +226,7 @@ system_ui :: proc(stuff: Stuff) {
 		ui_inspect_section("March", &settings.march, MARCH_DEFAULT, inspect_march)
 
 		imgui.SeparatorText("Things")
-		if imgui.Button("New thing") {
-			thing := ecs.spawn(stuff)
-			ecs.set_part(
-				stuff,
-				thing,
-				.Transform,
-				Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY},
-			)
-			ui.selected = thing
-		}
+		if imgui.Button("New thing") do ui.selected = thing_spawn(stuff)
 
 		things := ecs.iter_alive(stuff)
 		for thing in ecs.iter(&things) {
@@ -282,13 +274,18 @@ ui_controls :: proc(gizmo: Gizmo) {
 		{"LMB", "Select, drag handle"},
 		{"RMB", "Hold to look"},
 		{"WASD", "Move"},
-		{"Space/Ctrl", "Up, down"},
-		{"Shift", "Move faster"},
+		{"Space/Shift", "Up, down"},
+		{"Alt", "Move faster"},
 		{"1", "Translate"},
 		{"2", "Rotate"},
 		{"3", "Scale"},
 		{"L", "Local, world axes"},
 		{"Center", "Free move, uniform scale"},
+		{"Arrows", "Move selected"},
+		{"Ctrl+C/V", "Copy, paste"},
+		{"Ctrl+D", "Duplicate"},
+		{"Ctrl+N", "New thing"},
+		{"Delete/Backspace", "Destroy selected"},
 	}
 
 	if !imgui.BeginTable("controls", 2, imgui.TableFlags_SizingFixedFit) do return
@@ -343,18 +340,6 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	if imgui.Button("Destroy") do ecs.kill(stuff, thing)
 }
 
-@(private = "file")
-thing_duplicate :: proc(stuff: Stuff, thing: Thing) -> Thing {
-	dup := ecs.spawn(stuff)
-
-	if t, ok := ecs.get_part(stuff, thing, .Transform, Transform); ok do ecs.set_part(stuff, dup, .Transform, t)
-	if e, ok := ecs.get_part(stuff, thing, .Edit, Edit); ok do ecs.set_part(stuff, dup, .Edit, e)
-	if l, ok := ecs.get_part(stuff, thing, .Light, Light); ok do ecs.set_part(stuff, dup, .Light, l)
-
-	return dup
-}
-
-@(private = "file")
 spawn_pos :: proc(stuff: Stuff) -> Vec3 {
 	camera, pos, ok := camera_first(stuff)
 	if !ok do return {}

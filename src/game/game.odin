@@ -24,6 +24,8 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 
 	ecs.world_schedule_exclusive(world, system_time, "time")
 	ecs.world_schedule_exclusive(world, system_ui_begin, "ui_begin")
+	ecs.world_schedule_exclusive(world, system_shortcuts, "shortcuts")
+	ecs.world_schedule_exclusive(world, system_nudge, "nudge")
 	ecs.world_schedule_exclusive(world, system_camera_look, "camera_look")
 	ecs.world_schedule_exclusive(world, system_gizmo, "gizmo")
 	ecs.world_schedule_exclusive(world, system_camera_pick, "camera_pick")
