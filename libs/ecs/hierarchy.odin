@@ -134,7 +134,7 @@ hierarchy_set_reset :: proc(set: ^Hierarchy_Set) {
 }
 
 /* Counts the things in the hierarchy. */
-hierarchy_set_count :: proc(set: ^Hierarchy_Set) -> int {
+hierarchy_set_count_things :: proc(set: ^Hierarchy_Set) -> int {
 	return set.count
 }
 
@@ -161,7 +161,7 @@ Checks whether the thing is in the hierarchy.
 
 Returns false for the nil thing, a stale thing and an `idx` out of range.
 */
-hierarchy_set_contains :: proc(set: ^Hierarchy_Set, thing: Thing) -> bool {
+hierarchy_set_has :: proc(set: ^Hierarchy_Set, thing: Thing) -> bool {
 	if thing == THING_NIL || int(thing.idx) >= len(set.nodes) do return false
 	return hierarchy_node_self(set, thing.idx) == thing
 }
@@ -173,7 +173,7 @@ that is left with neither a parent nor a child drops out. Does nothing if `child
 child of `parent`, so it keeps its place among its siblings.
 
 Asserts:
-- `child` and `parent` are valid hierarchy things, see hierarchy_set_parent.
+- `child` and `parent` are valid hierarchy things, see hierarchy_set_get_parent.
 - `child` and `parent` are different things.
 - `parent` isn't a descendant of `child`.
 */
@@ -210,7 +210,7 @@ without children.
 Returns false if the thing isn't in the hierarchy or is already a root.
 
 Asserts:
-- `thing` is a valid hierarchy thing, see hierarchy_set_parent.
+- `thing` is a valid hierarchy thing, see hierarchy_set_get_parent.
 */
 hierarchy_set_detach :: proc(set: ^Hierarchy_Set, thing: Thing) -> bool {
 	hierarchy_set_assert_thing(set, thing)
@@ -231,7 +231,7 @@ parent left without children.
 Returns false if the thing isn't in the hierarchy.
 
 Asserts:
-- `thing` is a valid hierarchy thing, see hierarchy_set_parent.
+- `thing` is a valid hierarchy thing, see hierarchy_set_get_parent.
 */
 hierarchy_set_remove :: proc(set: ^Hierarchy_Set, thing: Thing) -> bool {
 	hierarchy_set_assert_thing(set, thing)
@@ -257,7 +257,7 @@ Checks whether `child` can be attached to `parent` without a cycle: they are dif
 `parent` isn't a descendant of `child`. Walks up from `parent`, so it costs its depth.
 
 Asserts:
-- `child` and `parent` are valid hierarchy things, see hierarchy_set_parent.
+- `child` and `parent` are valid hierarchy things, see hierarchy_set_get_parent.
 */
 hierarchy_set_can_attach :: proc(set: ^Hierarchy_Set, child, parent: Thing) -> bool {
 	hierarchy_set_assert_thing(set, child)
@@ -279,7 +279,7 @@ Asserts:
 - `thing` isn't nil and its idx is below the set's capacity.
 - `thing` isn't stale: if its idx is in the hierarchy, it is there with the same gen.
 */
-hierarchy_set_parent :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
+hierarchy_set_get_parent :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
 	hierarchy_set_assert_thing(set, thing)
 	return set.nodes[thing.idx].parent
 }
@@ -290,9 +290,9 @@ Gets the thing's first child.
 Returns nil if the thing has no children.
 
 Asserts:
-- `thing` is a valid hierarchy thing, see hierarchy_set_parent.
+- `thing` is a valid hierarchy thing, see hierarchy_set_get_parent.
 */
-hierarchy_set_first_child :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
+hierarchy_set_get_first_child :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
 	hierarchy_set_assert_thing(set, thing)
 	return set.nodes[thing.idx].first_child
 }
@@ -303,18 +303,66 @@ Gets the thing's next sibling. Roots are siblings of each other.
 Returns nil if the thing is the last sibling or isn't in the hierarchy.
 
 Asserts:
-- `thing` is a valid hierarchy thing, see hierarchy_set_parent.
+- `thing` is a valid hierarchy thing, see hierarchy_set_get_parent.
 */
-hierarchy_set_next_sibling :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
+hierarchy_set_get_next_sibling :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
 	hierarchy_set_assert_thing(set, thing)
 	return hierarchy_node_next_sibling(set, thing.idx)
+}
+
+/*
+Gets the thing's previous sibling. Roots are siblings of each other.
+
+Returns nil if the thing is the first sibling or isn't in the hierarchy.
+
+Asserts:
+- `thing` is a valid hierarchy thing, see hierarchy_set_get_parent.
+*/
+hierarchy_set_get_prev_sibling :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
+	hierarchy_set_assert_thing(set, thing)
+
+	node := set.nodes[thing.idx]
+	if node.next_sibling == THING_NIL do return THING_NIL
+	if set.nodes[node.parent.idx].first_child == thing do return THING_NIL
+
+	return node.prev_sibling
+}
+
+/*
+Attaches `child` to `parent` right after the sibling `prev`, or as the first child without one,
+moving it with its subtree. A nil `parent` makes it a root after the root `prev`. A `parent` that
+isn't in the hierarchy joins as a root after the root `parent_prev`, or as the first root. It puts
+things back exactly where they were, which undo needs.
+
+Asserts:
+- `child` and `parent` are valid hierarchy things, see hierarchy_set_get_parent.
+- `prev` is a child of `parent`, or a root for a nil `parent`, and isn't `child`.
+- `parent_prev` is a root, when `parent` joins.
+*/
+hierarchy_set_attach_after :: proc(set: ^Hierarchy_Set, child, parent, prev, parent_prev: Thing) {
+	hierarchy_set_assert_thing(set, child)
+
+	if hierarchy_node_is_linked(set, child.idx) {
+		hierarchy_node_unlink_and_prune(set, child.idx)
+	} else {
+		set.count += 1
+	}
+
+	if parent != THING_NIL && !hierarchy_node_is_linked(set, parent.idx) {
+		hierarchy_set_assert_thing(set, parent)
+		hierarchy_node_link_after(set, parent, THING_NIL, parent_prev)
+		set.count += 1
+	}
+
+	hierarchy_node_link_after(set, child, parent, prev)
+	set.is_dirty = true
 }
 
 /*
 Makes an iterator over the thing's children.
 
 Asserts:
-- `thing` is a valid hierarchy thing, see hierarchy_set_parent.
+- `thing` is a valid hierarchy thing, see hierarchy_set_get_parent.
 */
 hierarchy_set_iter_children :: proc(set: ^Hierarchy_Set, thing: Thing) -> Hierarchy_Children_Iter {
 	hierarchy_set_assert_thing(set, thing)
@@ -345,7 +393,7 @@ to date without a rebuild and needs no memory. A thing that isn't in the hierarc
 itself.
 
 Asserts:
-- `thing` is a valid hierarchy thing, see hierarchy_set_parent.
+- `thing` is a valid hierarchy thing, see hierarchy_set_get_parent.
 */
 hierarchy_set_iter_subtree :: proc(set: ^Hierarchy_Set, thing: Thing) -> Hierarchy_Subtree_Iter {
 	hierarchy_set_assert_thing(set, thing)
@@ -437,7 +485,7 @@ The slice is valid until the next rebuild.
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_order :: proc(set: ^Hierarchy_Set) -> []Thing {
+hierarchy_set_get_order :: proc(set: ^Hierarchy_Set) -> []Thing {
 	hierarchy_set_assert_fresh(set)
 	return set.order[:set.order_count]
 }
@@ -450,7 +498,7 @@ The slice is valid until the next rebuild.
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_depths :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Depth {
+hierarchy_set_get_depths :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Depth {
 	hierarchy_set_assert_fresh(set)
 	return set.depths[:set.order_count]
 }
@@ -464,7 +512,7 @@ The slice is valid until the next rebuild.
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_ends :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Pos {
+hierarchy_set_get_ends :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Pos {
 	hierarchy_set_assert_fresh(set)
 	return set.ends[:set.order_count]
 }
@@ -477,7 +525,7 @@ Returns nil if the thing isn't in the hierarchy. The slice is valid until the ne
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_subtree :: proc(set: ^Hierarchy_Set, thing: Thing) -> []Thing {
+hierarchy_set_get_subtree :: proc(set: ^Hierarchy_Set, thing: Thing) -> []Thing {
 	hierarchy_set_assert_fresh(set)
 	pos, ok := hierarchy_set_order_pos(set, thing)
 	if !ok do return nil
@@ -493,7 +541,7 @@ Returns the depth and true, or false if the thing isn't in the hierarchy.
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_depth :: proc(set: ^Hierarchy_Set, thing: Thing) -> (Hierarchy_Depth, bool) {
+hierarchy_set_get_depth :: proc(set: ^Hierarchy_Set, thing: Thing) -> (Hierarchy_Depth, bool) {
 	hierarchy_set_assert_fresh(set)
 	pos, ok := hierarchy_set_order_pos(set, thing)
 	if !ok do return 0, false
@@ -609,7 +657,7 @@ hierarchy_pool_get_set :: proc(
 Removes the thing from every registered set, see hierarchy_set_remove.
 
 Asserts:
-- `thing` is a valid hierarchy thing in every set, see hierarchy_set_parent.
+- `thing` is a valid hierarchy thing in every set, see hierarchy_set_get_parent.
 */
 hierarchy_pool_remove_all :: proc(pool: ^Hierarchy_Pool($K), thing: Thing) {
 	for kind in pool.registered do hierarchy_set_remove(&pool.sets[kind], thing)
@@ -688,6 +736,34 @@ hierarchy_node_link :: proc(set: ^Hierarchy_Set, thing, parent: Thing) {
 	node.prev_sibling = last
 	set.nodes[last.idx].next_sibling = thing
 	set.nodes[first.idx].prev_sibling = thing
+}
+
+/* Links the thing under `parent` right after `prev`, or first without one. */
+@(private = "file")
+hierarchy_node_link_after :: proc(set: ^Hierarchy_Set, thing, parent, prev: Thing) {
+	if prev == THING_NIL {
+		// Appended last in a circular list, it only has to become the first.
+		hierarchy_node_link(set, thing, parent)
+		set.nodes[parent.idx].first_child = thing
+		return
+	}
+
+	fmt.assertf(
+		prev != thing &&
+		hierarchy_node_is_linked(set, prev.idx) &&
+		set.nodes[prev.idx].parent == parent,
+		"Hierarchy thing %v isn't a sibling to attach %v after.",
+		prev.idx,
+		thing.idx,
+	)
+
+	next := set.nodes[prev.idx].next_sibling
+	node := &set.nodes[thing.idx]
+	node.parent = parent
+	node.prev_sibling = prev
+	node.next_sibling = next
+	set.nodes[prev.idx].next_sibling = thing
+	set.nodes[next.idx].prev_sibling = thing
 }
 
 @(private = "file")

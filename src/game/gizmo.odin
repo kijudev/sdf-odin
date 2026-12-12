@@ -64,7 +64,7 @@ system_gizmo :: proc(stuff: Stuff) {
 	}
 
 	thing := ui.selected
-	if !ecs.is_alive(stuff, thing) || ecs.has(stuff, thing, .Camera) {
+	if !ecs.is_alive(stuff, thing) || ecs.has_part(stuff, thing, .Camera) {
 		g.hot, g.active = .None, .None
 		return
 	}

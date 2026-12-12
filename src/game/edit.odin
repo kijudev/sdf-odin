@@ -257,8 +257,8 @@ edit_repeat_bounds :: proc(edit: Edit) -> Vec3 {
 
 edit_spawn :: proc(stuff: Stuff, pos: Vec3, edit: Edit) -> Thing {
 	thing := ecs.spawn(stuff)
-	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos, rot = QUAT_IDENTITY})
-	ecs.set_now(stuff, thing, .Edit, edit)
+	ecs.set_part(stuff, thing, .Transform, Transform{pos = pos, rot = QUAT_IDENTITY})
+	ecs.set_part(stuff, thing, .Edit, edit)
 	return thing
 }
 

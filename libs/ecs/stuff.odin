@@ -10,9 +10,11 @@ What a system gets to work with. It can touch things, parts, hierarchies, dirty 
 but cannot register kinds, apply commands, rebuild hierarchies, clear dirty marks or
 init/destroy/reset the world.
 
-A restricted stuff checks `access`: every `_now` and read proc asserts that the kinds it touches
-are declared in its `reads` or `writes`. An unrestricted one, like the zero value or what
-`stuff_make_unrestricted` gives, has full access.
+A restricted stuff checks `access`: every proc taking a stuff asserts that the kinds it touches
+are declared in its `reads` or `writes`. An unrestricted one, like what `stuff_make_unrestricted`
+gives, has full access.
+
+Systems record deferred changes into `Commands` kept in a stash, which an exclusive system applies.
 */
 Stuff :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	world:         ^World(K),
@@ -42,27 +44,17 @@ stuff_spawn :: proc(stuff: Stuff($K)) -> Thing {
 	return world_spawn(stuff.world)
 }
 
-/* See kill_now. */
-stuff_kill_now :: proc(stuff: Stuff($K), thing: Thing) -> bool {
+/* See kill. */
+stuff_kill :: proc(stuff: Stuff($K), thing: Thing) -> bool {
 	assert_kills(stuff, thing)
-	return world_kill_now(stuff.world, thing)
+	return world_kill(stuff.world, thing)
 }
 
-/* See kill_later. */
-stuff_kill_later :: proc(stuff: Stuff($K), thing: Thing) {
-	world_kill_later(stuff.world, thing)
-}
-
-/* See kill_tree_now. */
-stuff_kill_tree_now :: proc(stuff: Stuff($K), kind: K, thing: Thing) -> bool {
+/* See kill_tree. */
+stuff_kill_tree :: proc(stuff: Stuff($K), kind: K, thing: Thing) -> bool {
 	stuff_assert_writes(stuff, kind)
 	assert_kills_tree(stuff, kind, thing)
-	return world_kill_tree_now(stuff.world, kind, thing)
-}
-
-/* See kill_tree_later. */
-stuff_kill_tree_later :: proc(stuff: Stuff($K), kind: K, thing: Thing) {
-	world_kill_tree_later(stuff.world, kind, thing)
+	return world_kill_tree(stuff.world, kind, thing)
 }
 
 /* See is_alive. */
@@ -101,10 +93,10 @@ stuff_get_hierarchy_kinds :: proc(stuff: Stuff($K), thing: Thing) -> bit_set[K] 
 
 // >---------------------------------------------------------------- Stuff Parts
 
-/* See has. */
-stuff_has :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+/* See has_part. */
+stuff_has_part :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_reads(stuff, kind)
-	return world_has(stuff.world, thing, kind)
+	return world_has_part(stuff.world, thing, kind)
 }
 
 /* See get_part. */
@@ -131,28 +123,6 @@ stuff_write_parts :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> []T {
 	return world_write_parts(stuff.world, kind, T)
 }
 
-/* See write_part_unmarked. */
-stuff_write_part_unmarked :: proc(stuff: Stuff($K), thing: Thing, kind: K, $T: typeid) -> ^T {
-	stuff_assert_writes(stuff, kind)
-	return world_write_part_unmarked(stuff.world, thing, kind, T)
-}
-
-/* See write_parts_unmarked. */
-stuff_write_parts_unmarked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> []T {
-	stuff_assert_writes(stuff, kind)
-	return world_write_parts_unmarked(stuff.world, kind, T)
-}
-
-/* See write_part_unchecked. */
-stuff_write_part_unchecked :: proc(stuff: Stuff($K), thing: Thing, kind: K, $T: typeid) -> ^T {
-	return world_write_part_unmarked(stuff.world, thing, kind, T)
-}
-
-/* See write_parts_unchecked. */
-stuff_write_parts_unchecked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> []T {
-	return world_write_parts_unmarked(stuff.world, kind, T)
-}
-
 /* See get_things. */
 stuff_get_things :: proc(stuff: Stuff($K), kind: K) -> []Thing {
 	stuff_assert_reads(stuff, kind)
@@ -165,29 +135,29 @@ stuff_count_parts :: proc(stuff: Stuff($K), kind: K) -> int {
 	return world_count_parts(stuff.world, kind)
 }
 
-/* See set_now. */
-stuff_set_now :: proc(
+/* See set_part. */
+stuff_set_zero :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_set_zero(stuff.world, thing, kind)
+}
+
+/* See set_part. */
+stuff_set_value :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
 	kind: K,
 	part: $T,
-) -> ^T where !intrinsics.type_is_pointer(T),
+) -> bool where !intrinsics.type_is_pointer(T),
 	T !=
 	typeid {
 	stuff_assert_writes(stuff, kind)
-	return world_set_now(stuff.world, thing, kind, part)
+	return world_set_value(stuff.world, thing, kind, part)
 }
 
-/* See add_now. */
-stuff_add_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+/* See remove_part. */
+stuff_remove_part :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_add_now(stuff.world, thing, kind)
-}
-
-/* See remove_now. */
-stuff_remove_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
-	stuff_assert_writes(stuff, kind)
-	return world_remove_now(stuff.world, thing, kind)
+	return world_remove_part(stuff.world, thing, kind)
 }
 
 /* See sort_parts_by_key. */
@@ -220,50 +190,18 @@ stuff_sort_parts_by :: proc(stuff: Stuff($K), kind: K, $T: typeid, less: proc(a,
 	world_sort_parts_by(stuff.world, kind, T, less)
 }
 
-/* See set_later. */
-stuff_set_later :: proc(
-	stuff: Stuff($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	world_set_later(stuff.world, thing, kind, part)
-}
-
-/* See add_later. */
-stuff_add_later :: proc(stuff: Stuff($K), thing: Thing, kind: K) {
-	world_add_later(stuff.world, thing, kind)
-}
-
-/* See remove_later. */
-stuff_remove_later :: proc(stuff: Stuff($K), thing: Thing, kind: K) {
-	world_remove_later(stuff.world, thing, kind)
-}
-
 // >------------------------------------------------------------ Stuff Hierarchy
 
-/* See attach_now. */
-stuff_attach_now :: proc(stuff: Stuff($K), kind: K, child, parent: Thing) -> bool {
+/* See attach. */
+stuff_attach :: proc(stuff: Stuff($K), kind: K, child, parent: Thing) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_attach_now(stuff.world, kind, child, parent)
+	return world_attach(stuff.world, kind, child, parent)
 }
 
-/* See attach_later. */
-stuff_attach_later :: proc(stuff: Stuff($K), kind: K, child, parent: Thing) {
-	world_attach_later(stuff.world, kind, child, parent)
-}
-
-/* See detach_now. */
-stuff_detach_now :: proc(stuff: Stuff($K), kind: K, child: Thing) -> bool {
+/* See detach. */
+stuff_detach :: proc(stuff: Stuff($K), kind: K, child: Thing) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_detach_now(stuff.world, kind, child)
-}
-
-/* See detach_later. */
-stuff_detach_later :: proc(stuff: Stuff($K), kind: K, child: Thing) {
-	world_detach_later(stuff.world, kind, child)
+	return world_detach(stuff.world, kind, child)
 }
 
 /* See get_parent. */
@@ -328,10 +266,10 @@ stuff_get_subtree :: proc(stuff: Stuff($K), kind: K, thing: Thing) -> []Thing {
 
 // >---------------------------------------------------------------- Stuff Dirty
 
-/* See mark_dirty. */
-stuff_mark_dirty :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+/* See dirty. */
+stuff_dirty :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_mark_dirty(stuff.world, thing, kind)
+	return world_dirty(stuff.world, thing, kind)
 }
 
 /* See is_dirty. */
@@ -340,16 +278,16 @@ stuff_is_dirty :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	return world_is_dirty(stuff.world, thing, kind)
 }
 
-/* See mark_dirty. */
-stuff_mark_stash_dirty :: proc(stuff: Stuff($K), kind: K) {
+/* See dirty. */
+stuff_dirty_kind :: proc(stuff: Stuff($K), kind: K) {
 	stuff_assert_writes(stuff, kind)
-	world_mark_stash_dirty(stuff.world, kind)
+	world_dirty_kind(stuff.world, kind)
 }
 
 /* See is_dirty. */
-stuff_is_kind_dirty :: proc(stuff: Stuff($K), kind: K) -> bool {
+stuff_is_dirty_kind :: proc(stuff: Stuff($K), kind: K) -> bool {
 	stuff_assert_reads(stuff, kind)
-	return world_is_kind_dirty(stuff.world, kind)
+	return world_is_dirty_kind(stuff.world, kind)
 }
 
 /* See iter_dirty. */
@@ -372,15 +310,107 @@ stuff_write_stash :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> ^T {
 	return world_write_stash(stuff.world, kind, T)
 }
 
-/* See write_stash_unmarked. */
-stuff_write_stash_unmarked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> ^T {
+/* See set_stash. */
+stuff_set_stash :: proc(stuff: Stuff($K), kind: K, stash: $T) where !intrinsics.type_is_pointer(T),
+	T != typeid {
 	stuff_assert_writes(stuff, kind)
-	return world_write_stash_unmarked(stuff.world, kind, T)
+	world_set_stash(stuff.world, kind, stash)
 }
 
-/* See write_stash_unchecked. */
-stuff_write_stash_unchecked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> ^T {
-	return world_write_stash_unmarked(stuff.world, kind, T)
+// >-------------------------------------------------------------- Stuff History
+
+/* See spawn. */
+stuff_spawn_with_history :: proc(stuff: Stuff($K), history: ^History(K)) -> Thing {
+	return world_spawn_with_history(stuff.world, history)
+}
+
+/* See kill. */
+stuff_kill_with_history :: proc(stuff: Stuff($K), thing: Thing, history: ^History(K)) -> bool {
+	assert_kills(stuff, thing)
+	return world_kill_with_history(stuff.world, thing, history)
+}
+
+/* See kill_tree. */
+stuff_kill_tree_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	thing: Thing,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	assert_kills_tree(stuff, kind, thing)
+	return world_kill_tree_with_history(stuff.world, kind, thing, history)
+}
+
+/* See set_part. */
+stuff_set_zero_with_history :: proc(
+	stuff: Stuff($K),
+	thing: Thing,
+	kind: K,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_set_zero_with_history(stuff.world, thing, kind, history)
+}
+
+/* See set_part. */
+stuff_set_value_with_history :: proc(
+	stuff: Stuff($K),
+	thing: Thing,
+	kind: K,
+	part: $T,
+	history: ^History(K),
+) -> bool where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	stuff_assert_writes(stuff, kind)
+	return world_set_value_with_history(stuff.world, thing, kind, part, history)
+}
+
+/* See remove_part. */
+stuff_remove_part_with_history :: proc(
+	stuff: Stuff($K),
+	thing: Thing,
+	kind: K,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_remove_part_with_history(stuff.world, thing, kind, history)
+}
+
+/* See attach. */
+stuff_attach_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	child, parent: Thing,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_attach_with_history(stuff.world, kind, child, parent, history)
+}
+
+/* See detach. */
+stuff_detach_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	child: Thing,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_detach_with_history(stuff.world, kind, child, history)
+}
+
+/* See set_stash. */
+stuff_set_stash_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	stash: $T,
+	history: ^History(K),
+) where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	stuff_assert_writes(stuff, kind)
+	world_set_stash_with_history(stuff.world, kind, stash, history)
 }
 
 // >------------------------------------------------------------------ Internals
@@ -434,7 +464,7 @@ assert_kills :: proc(stuff: Stuff($K), thing: Thing, loc := #caller_location) {
 	pool := &world.hierarchy_pool
 	for kind in pool.registered - access.writes {
 		fmt.assertf(
-			!hierarchy_set_contains(&pool.sets[kind], thing),
+			!hierarchy_set_has(&pool.sets[kind], thing),
 			"System %v kills thing %v in hierarchy %v without declaring it in writes.",
 			access.name,
 			thing.idx,

@@ -48,8 +48,8 @@ camera_spawn :: proc(stuff: Stuff, pos, target: Vec3) -> Thing {
 	camera_look_at(&camera, pos, target)
 
 	thing := ecs.spawn(stuff)
-	ecs.set_now(stuff, thing, .Transform, Transform{pos = pos, rot = QUAT_IDENTITY})
-	ecs.set_now(stuff, thing, .Camera, camera)
+	ecs.set_part(stuff, thing, .Transform, Transform{pos = pos, rot = QUAT_IDENTITY})
+	ecs.set_part(stuff, thing, .Camera, camera)
 	return thing
 }
 

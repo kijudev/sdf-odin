@@ -5,64 +5,63 @@ package ecs
 /*
 Spawns a thing with no parts.
 
+With a `History` as the last argument, the change is also logged, see `commit`.
+
 Returns THING_NIL when the thing pool is full. The world treats it as dead.
 */
 spawn :: proc {
 	world_spawn,
 	stuff_spawn,
+	world_spawn_with_history,
+	stuff_spawn_with_history,
 }
 
 /*
 Kills the thing and removes all its parts. It leaves every hierarchy, and its children there
 become roots.
 
-Returns false if the thing is already dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
+
+Returns false if the thing is already dead (world and stuff variants).
 
 Asserts:
 - every part kind of the thing, and every hierarchy it is in, is declared in the system's writes
   (stuff variant).
 */
-kill_now :: proc {
-	world_kill_now,
-	stuff_kill_now,
-}
-
-/*
-Records a kill to run on the next apply. A thing that is dead by then is skipped, and THING_NIL
-is not recorded at all.
-*/
-kill_later :: proc {
-	world_kill_later,
-	stuff_kill_later,
+kill :: proc {
+	world_kill,
+	stuff_kill,
+	commands_kill,
+	world_kill_with_history,
+	stuff_kill_with_history,
 }
 
 /*
 Kills the thing and all its descendants in the hierarchy of `kind`, removing all their parts.
-Each one is killed after its descendants, as with `kill_now`, so it also leaves every other
-hierarchy and its children there become roots.
+Each one is killed after its descendants, as with `kill`, so it also leaves every other hierarchy
+and its children there become roots.
 
-Returns false if the thing is already dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. The descendants are the ones the thing has by then.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
+
+Returns false if the thing is already dead (world and stuff variants).
 
 Asserts:
 - `kind` is a registered hierarchy.
 - `kind`, and every part kind and hierarchy of every thing in the subtree, is declared in the
   system's writes (stuff variant).
 */
-kill_tree_now :: proc {
-	world_kill_tree_now,
-	stuff_kill_tree_now,
-}
-
-/*
-Records a `kill_tree_now` to run on the next apply. The descendants are the ones the thing has by
-then. A thing that is dead by then is skipped, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered hierarchy.
-*/
-kill_tree_later :: proc {
-	world_kill_tree_later,
-	stuff_kill_tree_later,
+kill_tree :: proc {
+	world_kill_tree,
+	stuff_kill_tree,
+	commands_kill_tree,
+	world_kill_tree_with_history,
+	stuff_kill_tree_with_history,
 }
 
 /*
@@ -102,7 +101,7 @@ iter_alive :: proc {
 
 /*
 Gets the part kinds the thing has. On a restricted stuff it only has the kinds the system declared
-in its reads or writes, the ones `has` could ask about.
+in its reads or writes, the ones `has_part` could ask about.
 
 Returns an empty set for a dead thing.
 */
@@ -179,7 +178,7 @@ iter :: proc {
 	hierarchy_children_iter,
 	hierarchy_subtree_iter,
 	dirty_iter,
-	thing_pool_iter,
+	thing_iter,
 }
 
 /*
@@ -203,11 +202,11 @@ Asserts:
 - `kind` is a registered part.
 - the system declared `kind` in its reads or writes (stuff and query variants).
 */
-has :: proc {
-	world_has,
-	stuff_has,
-	query_has,
-	hierarchy_query_has,
+has_part :: proc {
+	world_has_part,
+	stuff_has_part,
+	query_has_part,
+	hierarchy_query_has_part,
 }
 
 /*
@@ -233,9 +232,8 @@ get_part :: proc {
 Gets the thing's part, for writing. The query variants get it from the current thing.
 
 Returns nil if the thing doesn't have the part; the query variants never do (unchecked).
-The pointer is valid until any part of this kind is added, removed or sorted. Marks the
-thing dirty if `kind` is tracked, see `world_register_dirty`. The mark happens here, writing through a
-pointer kept from earlier marks nothing.
+The pointer is valid until any part of this kind is added, removed or sorted. Marks nothing,
+call `dirty` for what changed if `kind` is tracked.
 
 Asserts:
 - `kind` is a registered part.
@@ -269,8 +267,8 @@ get_parts :: proc {
 /*
 Gets every part of this kind, packed, in the same order as `get_things`, for writing.
 
-The slice is valid until any part of this kind is added, removed or sorted. Marks the
-whole kind dirty if it is tracked, see `world_register_dirty`.
+The slice is valid until any part of this kind is added, removed or sorted. Marks nothing,
+call `dirty` for what changed if `kind` is tracked, `dirty(world, kind)` for all of it.
 
 Asserts:
 - `kind` is a registered part.
@@ -280,66 +278,6 @@ Asserts:
 write_parts :: proc {
 	world_write_parts,
 	stuff_write_parts,
-}
-
-/*
-Like `write_part`, but never marks the thing dirty. For systems that decide themselves what
-counts as changed: write unmarked, then `mark_dirty` what did.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-- the system declared `kind` in its writes (stuff and query variants).
-- the query has a current thing that has the part (query variants only).
-*/
-write_part_unmarked :: proc {
-	world_write_part_unmarked,
-	stuff_write_part_unmarked,
-	query_write_part_unmarked,
-	hierarchy_query_write_part_unmarked,
-}
-
-/*
-Like `write_parts`, but never marks the kind dirty, see `write_part_unmarked`.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-- the system declared `kind` in its writes (stuff variant).
-*/
-write_parts_unmarked :: proc {
-	world_write_parts_unmarked,
-	stuff_write_parts_unmarked,
-}
-
-/*
-Like `write_part_unmarked`, but doesn't check the system's access either: the full escape hatch.
-The scheduler only orders what is declared, so an undeclared write can race with other systems
-once they run in parallel. Prefer declaring the kind, or `schedule_exclusive`.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-- the query has a current thing that has the part (query variants only).
-*/
-write_part_unchecked :: proc {
-	world_write_part_unmarked,
-	stuff_write_part_unchecked,
-	query_write_part_unchecked,
-	hierarchy_query_write_part_unchecked,
-}
-
-/*
-Like `write_parts_unmarked`, but doesn't check the system's access either, see
-`write_part_unchecked`.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-*/
-write_parts_unchecked :: proc {
-	world_write_parts_unmarked,
-	stuff_write_parts_unchecked,
 }
 
 /*
@@ -369,49 +307,54 @@ count_parts :: proc {
 }
 
 /*
-Sets the thing's part to a copy of `part`, adding it or overwriting the one it has. Overwriting
-runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
+Sets the thing's part to a copy of `part`, or zeroed without one, adding it or overwriting the one
+it has. Marks the thing dirty if `kind` is tracked.
 
-Returns the part in the world, or nil if the thing is dead. The pointer is valid until any part of
-this kind is added, removed or sorted.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. The part is copied when recorded.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
+
+Returns false if the thing is dead (world and stuff variants).
 
 Asserts:
 - `kind` is a registered part.
 - `T` is the type `kind` was registered with.
-- the system declared `kind` in its writes (stuff variant).
+- the system declared `kind` in its writes (stuff variants).
 */
-set_now :: proc {
-	world_set_now,
-	stuff_set_now,
+set_part :: proc {
+	world_set_zero,
+	world_set_value,
+	stuff_set_zero,
+	stuff_set_value,
+	commands_set_zero,
+	commands_set_value,
+	world_set_zero_with_history,
+	world_set_value_with_history,
+	stuff_set_zero_with_history,
+	stuff_set_value_with_history,
 }
 
 /*
-Adds a zeroed part to the thing, or zeroes the one it has. Meant for tags, where there is no
-value to set. Marks the thing dirty if `kind` is tracked.
+Removes the thing's part.
 
-Returns false if the thing is dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. A thing without the part by then is skipped too.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
+
+Returns false if the thing is dead or doesn't have the part (world and stuff variants).
 
 Asserts:
 - `kind` is a registered part.
 - the system declared `kind` in its writes (stuff variant).
 */
-add_now :: proc {
-	world_add_now,
-	stuff_add_now,
-}
-
-/*
-Removes the thing's part and runs `destroy` on it.
-
-Returns false if the thing is dead or doesn't have the part.
-
-Asserts:
-- `kind` is a registered part.
-- the system declared `kind` in its writes (stuff variant).
-*/
-remove_now :: proc {
-	world_remove_now,
-	stuff_remove_now,
+remove_part :: proc {
+	world_remove_part,
+	stuff_remove_part,
+	commands_remove_part,
+	world_remove_part_with_history,
+	stuff_remove_part_with_history,
 }
 
 /*
@@ -478,43 +421,6 @@ is_sorted :: proc {
 	stuff_is_sorted,
 }
 
-/*
-Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is dead
-by then is skipped, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-*/
-set_later :: proc {
-	world_set_later,
-	stuff_set_later,
-}
-
-/*
-Records an `add_now` to run on the next apply. A thing that is dead by then is skipped, and
-THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered part.
-*/
-add_later :: proc {
-	world_add_later,
-	stuff_add_later,
-}
-
-/*
-Records a `remove_now` to run on the next apply. A thing that is dead by then, or no longer has
-the part, is skipped, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered part.
-*/
-remove_later :: proc {
-	world_remove_later,
-	stuff_remove_later,
-}
-
 // >------------------------------------------------------------------ Hierarchy
 
 /*
@@ -522,32 +428,27 @@ Attaches `child` as the last child of `parent` in the hierarchy of `kind`, movin
 whole subtree if it already has a parent. Does nothing if `child` is already a child of `parent`.
 A thing is in a hierarchy only while it has a parent or a child there, so an old root parent left
 without children drops out. Killing a thing removes it from every hierarchy and makes its
-children roots, see `kill_tree_now` to kill them too.
+children roots, see `kill_tree` to kill them too.
 
-Returns false if either thing is dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. It is also skipped if `parent` has become a descendant of `child` by then.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
+
+Returns false if either thing is dead (world and stuff variants).
 
 Asserts:
 - `kind` is a registered hierarchy.
 - `child` and `parent` are different things.
-- `parent` isn't a descendant of `child`.
+- `parent` isn't a descendant of `child` (world and stuff variants).
 - the system declared `kind` in its writes (stuff variant).
 */
-attach_now :: proc {
-	world_attach_now,
-	stuff_attach_now,
-}
-
-/*
-Records an `attach_now` to run on the next apply. It is skipped if either thing is dead by then,
-or if `parent` has become a descendant of `child`. THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered hierarchy.
-- `child` and `parent` are different things.
-*/
-attach_later :: proc {
-	world_attach_later,
-	stuff_attach_later,
+attach :: proc {
+	world_attach,
+	stuff_attach,
+	commands_attach,
+	world_attach_with_history,
+	stuff_attach_with_history,
 }
 
 /*
@@ -555,27 +456,23 @@ Detaches `child` from its parent and makes it a root, with its subtree still att
 without children drops out of the hierarchy instead, and so does a root parent left without
 children.
 
-Returns false if `child` is dead or has no parent.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
+
+Returns false if `child` is dead or has no parent (world and stuff variants).
 
 Asserts:
 - `kind` is a registered hierarchy.
 - the system declared `kind` in its writes (stuff variant).
 */
-detach_now :: proc {
-	world_detach_now,
-	stuff_detach_now,
-}
-
-/*
-Records a `detach_now` to run on the next apply. It is skipped if `child` is dead or has no parent
-by then, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered hierarchy.
-*/
-detach_later :: proc {
-	world_detach_later,
-	stuff_detach_later,
+detach :: proc {
+	world_detach,
+	stuff_detach,
+	commands_detach,
+	world_detach_with_history,
+	stuff_detach_with_history,
 }
 
 /*
@@ -733,20 +630,25 @@ get_subtree :: proc {
 // >---------------------------------------------------------------------- Dirty
 
 /*
-Marks the thing's part, or the stash when no thing is given, dirty without writing it, for changes
-the write procs can't see.
+Marks the thing's part dirty, for writes through `write_part`. The query variants mark the
+current thing. Without a thing, it marks the whole kind:
+- a part: every thing with it, for writes through `write_parts`.
+- a stash: its flag, for writes through `write_stash`.
 
-Returns false if the thing is dead or doesn't have the part (part variants only).
+Returns false if the thing is dead or doesn't have the part (thing and query variants only).
 
 Asserts:
 - `kind` is tracked, see `world_register_dirty`.
-- the system declared `kind` in its writes (stuff variants).
+- the system declared `kind` in its writes (stuff and query variants).
+- the query has a current thing (query variants only).
 */
-mark_dirty :: proc {
-	world_mark_dirty,
-	stuff_mark_dirty,
-	world_mark_stash_dirty,
-	stuff_mark_stash_dirty,
+dirty :: proc {
+	world_dirty,
+	stuff_dirty,
+	query_dirty,
+	hierarchy_query_dirty,
+	world_dirty_kind,
+	stuff_dirty_kind,
 }
 
 /*
@@ -766,8 +668,8 @@ Asserts:
 is_dirty :: proc {
 	world_is_dirty,
 	stuff_is_dirty,
-	world_is_kind_dirty,
-	stuff_is_kind_dirty,
+	world_is_dirty_kind,
+	stuff_is_dirty_kind,
 }
 
 /*
@@ -802,8 +704,8 @@ get_stash :: proc {
 /*
 Gets the stash, for writing.
 
-The pointer is never nil and stays valid until the world is destroyed. Marks the stash dirty if
-`kind` is tracked, see `world_register_dirty`.
+The pointer is never nil and stays valid until the world is destroyed. Marks nothing, call
+`dirty` if `kind` is tracked.
 
 Asserts:
 - `kind` is a registered stash.
@@ -816,27 +718,72 @@ write_stash :: proc {
 }
 
 /*
-Like `write_stash`, but never marks the stash dirty, see `write_part_unmarked`.
+Sets the stash to a copy of `stash`. Marks it dirty if `kind` is tracked.
+
+`Commands` record it instead, to run when they are applied. The stash is copied when
+recorded, and kind and type are checked on apply.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
 
 Asserts:
 - `kind` is a registered stash.
 - `T` is the type `kind` was registered with.
 - the system declared `kind` in its writes (stuff variant).
 */
-write_stash_unmarked :: proc {
-	world_write_stash_unmarked,
-	stuff_write_stash_unmarked,
+set_stash :: proc {
+	world_set_stash,
+	stuff_set_stash,
+	commands_set_stash,
+	world_set_stash_with_history,
+	stuff_set_stash_with_history,
 }
 
 /*
-Like `write_stash_unmarked`, but doesn't check the system's access either, see
-`write_part_unchecked`.
+Applies the commands to the world in record order. They are left untouched, so they
+can be applied to several worlds or again later; reset them with `commands_reset` once done.
+
+With a `History` as the last argument, every change they make is also logged, see `commit`.
 
 Asserts:
-- `kind` is a registered stash.
-- `T` is the type `kind` was registered with.
+- every part and stash kind in the commands is registered, and the recorded values match its type.
+- every hierarchy kind in the commands is a registered hierarchy.
 */
-write_stash_unchecked :: proc {
-	world_write_stash_unmarked,
-	stuff_write_stash_unchecked,
+apply :: proc {
+	world_apply,
+	world_apply_with_history,
+}
+
+// >-------------------------------------------------------------------- History
+
+/*
+Closes the changes logged since the last commit into one step, the unit `undo` and `redo` work
+in. Does nothing if nothing was logged. Drops the oldest step past the history's `max_steps`.
+*/
+commit :: proc {
+	history_commit,
+}
+
+/*
+Reverts the last applied step, through the normal world procs, so dirty marks fire.
+
+Returns false if there is nothing to undo.
+
+Asserts:
+- every change is committed.
+- the things the step touches are as it left them; unlogged changes to them break undo.
+*/
+undo :: proc {
+	history_undo,
+}
+
+/*
+Reapplies the last undone step. A new logged change drops the undone steps.
+
+Returns false if there is nothing to redo.
+
+Asserts:
+- every change is committed.
+*/
+redo :: proc {
+	history_redo,
 }

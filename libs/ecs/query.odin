@@ -101,8 +101,8 @@ query_reset :: proc(query: ^Query($K)) {
 Moves to the next matching thing, see `iter`.
 
 Returns the thing and true, or false once there are no more things, and clears the current thing.
-Adding or removing parts of the included kinds while iterating can skip or repeat things, use the
-`_later` procs for that.
+Adding or removing parts of the included kinds while iterating can skip or repeat things, record into
+`Commands` for that.
 */
 query_iter :: #force_inline proc(query: ^Query($K)) -> (Thing, bool) {
 	things := part_set_get_things(query.first_set)
@@ -121,9 +121,9 @@ query_iter :: #force_inline proc(query: ^Query($K)) -> (Thing, bool) {
 	return {}, false
 }
 
-/* See has. */
-query_has :: proc(query: ^Query($K), kind: K) -> bool {
-	return stuff_has(query.stuff, query.thing, kind)
+/* See has_part. */
+query_has_part :: proc(query: ^Query($K), kind: K) -> bool {
+	return stuff_has_part(query.stuff, query.thing, kind)
 }
 
 /* See get_thing. */
@@ -137,23 +137,16 @@ query_get_part :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> 
 	return query_part(query, kind, T)^
 }
 
-/* See write_part_unmarked. */
-query_write_part_unmarked :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> ^T {
-	stuff_assert_writes(query.stuff, kind)
-	return query_part(query, kind, T)
-}
-
-/* See write_part_unchecked. */
-query_write_part_unchecked :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> ^T {
-	return query_part(query, kind, T)
-}
-
 /* See write_part. */
 query_write_part :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> ^T {
 	stuff_assert_writes(query.stuff, kind)
-	part := query_part(query, kind, T)
-	mark_written(query.stuff.world, query.thing, kind)
-	return part
+	return query_part(query, kind, T)
+}
+
+/* See dirty. */
+query_dirty :: proc(query: ^Query($K), kind: K) -> bool {
+	assert_current(&query.base)
+	return stuff_dirty(query.stuff, query.thing, kind)
 }
 
 // >------------------------------------------------------------ Hierarchy_Query
@@ -202,8 +195,8 @@ hierarchy_query_reset :: proc(query: ^Hierarchy_Query($K)) {
 Moves to the next matching thing, see `iter`.
 
 Returns the thing and true, or false once there are no more things, and clears the current thing.
-Adding or removing parts of the included kinds while iterating can skip or repeat things, use the
-`_later` procs for that. Changing or rebuilding the hierarchy while iterating is not supported,
+Adding or removing parts of the included kinds while iterating can skip or repeat things, record into
+`Commands` for that. Changing or rebuilding the hierarchy while iterating is not supported,
 the iteration doesn't check it.
 */
 hierarchy_query_iter :: #force_inline proc(query: ^Hierarchy_Query($K)) -> (Thing, bool) {
@@ -223,9 +216,9 @@ hierarchy_query_iter :: #force_inline proc(query: ^Hierarchy_Query($K)) -> (Thin
 	return {}, false
 }
 
-/* See has. */
-hierarchy_query_has :: proc(query: ^Hierarchy_Query($K), kind: K) -> bool {
-	return stuff_has(query.stuff, query.thing, kind)
+/* See has_part. */
+hierarchy_query_has_part :: proc(query: ^Hierarchy_Query($K), kind: K) -> bool {
+	return stuff_has_part(query.stuff, query.thing, kind)
 }
 
 /* See get_thing. */
@@ -243,25 +236,6 @@ hierarchy_query_get_part :: #force_inline proc(
 	return base_part(&query.base, kind, T)^
 }
 
-/* See write_part_unmarked. */
-hierarchy_query_write_part_unmarked :: #force_inline proc(
-	query: ^Hierarchy_Query($K),
-	kind: K,
-	$T: typeid,
-) -> ^T {
-	stuff_assert_writes(query.stuff, kind)
-	return base_part(&query.base, kind, T)
-}
-
-/* See write_part_unchecked. */
-hierarchy_query_write_part_unchecked :: #force_inline proc(
-	query: ^Hierarchy_Query($K),
-	kind: K,
-	$T: typeid,
-) -> ^T {
-	return base_part(&query.base, kind, T)
-}
-
 /* See write_part. */
 hierarchy_query_write_part :: #force_inline proc(
 	query: ^Hierarchy_Query($K),
@@ -269,9 +243,13 @@ hierarchy_query_write_part :: #force_inline proc(
 	$T: typeid,
 ) -> ^T {
 	stuff_assert_writes(query.stuff, kind)
-	part := base_part(&query.base, kind, T)
-	mark_written(query.stuff.world, query.thing, kind)
-	return part
+	return base_part(&query.base, kind, T)
+}
+
+/* See dirty. */
+hierarchy_query_dirty :: proc(query: ^Hierarchy_Query($K), kind: K) -> bool {
+	assert_current(&query.base)
+	return stuff_dirty(query.stuff, query.thing, kind)
 }
 
 /* See get_parent. */
@@ -313,7 +291,7 @@ Asserts:
 */
 hierarchy_query_get_depth :: proc(query: ^Hierarchy_Query($K)) -> Hierarchy_Depth {
 	assert_current(&query.base)
-	return hierarchy_set_depths(query.set)[query.pos - 1]
+	return hierarchy_set_get_depths(query.set)[query.pos - 1]
 }
 
 /*
@@ -326,7 +304,7 @@ Asserts:
 */
 hierarchy_query_skip_subtree :: proc(query: ^Hierarchy_Query($K)) {
 	assert_current(&query.base)
-	query.pos = int(hierarchy_set_ends(query.set)[query.pos - 1])
+	query.pos = int(hierarchy_set_get_ends(query.set)[query.pos - 1])
 }
 
 // >------------------------------------------------------------------ Internals
@@ -354,7 +332,7 @@ base_matches :: #force_inline proc(base: ^Query_Base($K), thing: Thing) -> bool 
 base_part :: #force_inline proc(base: ^Query_Base($K), kind: K, $T: typeid) -> ^T {
 	fmt.assertf(base.thing != {}, "Query has no current thing to get part %v from.", kind)
 	fmt.assertf(
-		world_has(base.stuff.world, base.thing, kind),
+		world_has_part(base.stuff.world, base.thing, kind),
 		"Query does not have part %v for thing %v.",
 		kind,
 		base.thing,

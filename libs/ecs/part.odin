@@ -32,7 +32,6 @@ Part_Set :: struct {
 	sort_order:     []Part_Idx,
 	sort_keys:      []byte,
 	is_sorted:      bool,
-	destroy_proc:   proc(part: rawptr),
 	allocator:      mem.Allocator,
 }
 
@@ -53,8 +52,7 @@ Part_Zero_Sized: byte
 // >------------------------------------------------------------------- Part_Set
 
 /*
-Initializes the set for parts of the type described by `part_info`. `destroy` runs on a part
-whenever the set drops it: on remove, overwrite, reset and destroy. Nothing is allocated until
+Initializes the set for parts of the type described by `part_info`. Nothing is allocated until
 the first insert.
 
 Asserts:
@@ -63,7 +61,6 @@ Asserts:
 part_set_init :: proc(
 	set: ^Part_Set,
 	part_info: ^runtime.Type_Info,
-	destroy: proc(part: rawptr) = nil,
 	allocator: mem.Allocator = context.allocator,
 ) {
 	assert(part_info != nil, "Part set needs the part type info.")
@@ -81,19 +78,14 @@ part_set_init :: proc(
 		sort_order     = nil,
 		sort_keys      = nil,
 		is_sorted      = false,
-		destroy_proc   = destroy,
 		allocator      = allocator,
 	}
 
 	paged_array_init(&set.indices, allocator)
 }
 
-/*
-Runs `destroy` on every part, frees the set with the allocator it was initialized with and
-zeroes it.
-*/
+/* Frees the set with the allocator it was initialized with and zeroes it. */
 part_set_destroy :: proc(set: ^Part_Set) {
-	parts_destroy_all(set)
 	paged_array_destroy(&set.indices)
 
 	delete(set.things, set.allocator)
@@ -105,9 +97,8 @@ part_set_destroy :: proc(set: ^Part_Set) {
 	set^ = Part_Set{}
 }
 
-/* Runs `destroy` on every part and removes them all, keeping the allocated memory. */
+/* Removes every part, keeping the allocated memory. */
 part_set_reset :: proc(set: ^Part_Set) {
-	parts_destroy_all(set)
 	paged_array_reset(&set.indices)
 	set.parts_count = 0
 	set.is_sorted = false
@@ -147,67 +138,52 @@ part_set_get_unchecked :: #force_inline proc(set: ^Part_Set, thing: Thing) -> ra
 }
 
 /*
-Inserts a copy of the part, or overwrites the one the thing already has. A nil `part` inserts a
-zeroed one. `destroy` runs on the overwritten part, unless `part` points to it.
-
-Returns a pointer to the part in the set, valid until the set gains, loses or reorders parts.
+Inserts a copy of the part, or overwrites the one the thing already has. A nil `part` zeroes it. `part` must not point into the set (unchecked).
 
 Asserts:
 - `thing` is not THING_NIL.
 - no other thing with the same `idx` has a part in the set.
 - the set is not full, when the part is new.
 */
-part_set_insert :: proc(set: ^Part_Set, thing: Thing, part: rawptr = nil) -> rawptr {
+part_set_insert :: proc(set: ^Part_Set, thing: Thing, part: rawptr = nil) {
 	assert(thing != THING_NIL, "Cannot insert a part for THING_NIL.")
 
+	dst: rawptr
 	entry := paged_array_get(&set.indices, int(thing.idx))
-	if entry == 0 do return part_set_insert_unchecked(set, thing, part)
+	if entry != 0 {
+		idx := int(entry - 1)
+		fmt.assertf(
+			set.things[idx] == thing,
+			"Cannot insert a part: slot %v belongs to gen %v, not gen %v.",
+			thing.idx,
+			set.things[idx].gen,
+			thing.gen,
+		)
 
-	idx := int(entry - 1)
-	fmt.assertf(
-		set.things[idx] == thing,
-		"Cannot insert a part: slot %v belongs to gen %v, not gen %v.",
-		thing.idx,
-		set.things[idx].gen,
-		thing.gen,
-	)
+		dst = parts_get_unchecked(set, idx)
+	} else {
+		assert(set.parts_count < PART_SET_MAX_CAPACITY, "Part set is full.")
 
-	result := parts_get_unchecked(set, idx)
-	if result == part do return result
+		idx := set.parts_count
+		parts_ensure_capacity(set, idx + 1)
+		set.parts_count += 1
 
-	if set.destroy_proc != nil do set.destroy_proc(result)
-	parts_write(set, result, part)
+		set.things[idx] = thing
+		paged_array_set(&set.indices, int(thing.idx), Part_Idx(idx + 1))
+		set.is_sorted = false
+		dst = parts_get_unchecked(set, idx)
+	}
 
-	return result
+	if set.part_size == 0 do return
+	if part != nil {
+		mem.copy(dst, part, set.part_size)
+	} else {
+		mem.zero(dst, set.part_size)
+	}
 }
 
 /*
-Inserts a copy of the part without checking whether the thing already has one. A nil `part`
-inserts a zeroed one. No thing with the same `idx` may have a part in the set, otherwise its part
-is left orphaned.
-
-Returns a pointer to the part in the set, valid until the set gains, loses or reorders parts.
-
-Asserts:
-- `thing` is not THING_NIL.
-- the set is not full.
-*/
-part_set_insert_unchecked :: proc(set: ^Part_Set, thing: Thing, part: rawptr = nil) -> rawptr {
-	assert(thing != THING_NIL, "Cannot insert a part for THING_NIL.")
-	assert(set.parts_count < PART_SET_MAX_CAPACITY, "Part set is full.")
-
-	idx := set.parts_count
-	result := parts_append(set, part)
-
-	set.things[idx] = thing
-	paged_array_set(&set.indices, int(thing.idx), Part_Idx(idx + 1))
-	set.is_sorted = false
-
-	return result
-}
-
-/*
-Removes the thing's part and runs `destroy` on it.
+Removes the thing's part.
 
 Returns false if the thing doesn't have the part.
 */
@@ -219,8 +195,7 @@ part_set_remove :: proc(set: ^Part_Set, thing: Thing) -> bool {
 }
 
 /*
-Removes the thing's part without checking it and runs `destroy` on it. The thing has to have the
-part.
+Removes the thing's part without checking it. The thing has to have the part.
 */
 part_set_remove_unchecked :: proc(set: ^Part_Set, thing: Thing) {
 	idx := dense_idx_unchecked(set, thing)
@@ -317,24 +292,18 @@ part_pool_reset :: proc(pool: ^Part_Pool($K)) {
 }
 
 /*
-Registers `kind` as a part of type `T`. `destroy` runs on a part whenever the pool drops it: on
-remove, overwrite, reset and destroy.
+Registers `kind` as a part of type `T`.
 
 Asserts:
 - `kind` is not registered yet.
 */
-part_pool_register :: proc(
-	pool: ^Part_Pool($K),
-	kind: K,
-	$T: typeid,
-	destroy: proc(part: rawptr) = nil,
-) {
+part_pool_register :: proc(pool: ^Part_Pool($K), kind: K, $T: typeid) {
 	fmt.assertf(kind not_in pool.registered, "Part kind %v is already registered.", kind)
 
 	pool.types[kind] = T
 	pool.registered += {kind}
 
-	part_set_init(&pool.sets[kind], type_info_of(T), destroy, pool.allocator)
+	part_set_init(&pool.sets[kind], type_info_of(T), pool.allocator)
 }
 
 /* Checks whether `kind` is registered. */
@@ -456,21 +425,18 @@ Inserts a copy of the part `part` points to, or overwrites the one the thing alr
 `part` zeroes it. The pool can't check the type, so `part` has to point to a value of the
 registered type, or be nil. See part_set_insert.
 
-Returns a pointer to the part in the pool, valid until a part of this kind is inserted, removed or
-sorted.
-
 Asserts:
 - `kind` is registered.
 - `thing` is not THING_NIL.
 - no other thing with the same `idx` has a part of this kind.
 */
-part_pool_set_raw :: proc(pool: ^Part_Pool($K), thing: Thing, kind: K, part: rawptr) -> rawptr {
+part_pool_insert :: proc(pool: ^Part_Pool($K), thing: Thing, kind: K, part: rawptr) {
 	part_pool_assert_registered(pool, kind)
-	return part_set_insert(&pool.sets[kind], thing, part)
+	part_set_insert(&pool.sets[kind], thing, part)
 }
 
 /*
-Removes the thing's part and runs `destroy` on it.
+Removes the thing's part.
 
 Returns false if the thing doesn't have the part.
 
@@ -483,8 +449,7 @@ part_pool_remove :: proc(pool: ^Part_Pool($K), thing: Thing, kind: K) -> bool {
 }
 
 /*
-Removes the thing's part without checking it and runs `destroy` on it. The thing has to have the
-part.
+Removes the thing's part without checking it. The thing has to have the part.
 
 Asserts:
 - `kind` is registered.
@@ -511,64 +476,15 @@ dense_idx_unchecked :: #force_inline proc(set: ^Part_Set, thing: Thing) -> int {
 }
 
 @(private = "file")
-parts_destroy_all :: proc(set: ^Part_Set) {
-	if set.destroy_proc == nil do return
-
-	for i in 0 ..< set.parts_count {
-		part := parts_get_unchecked(set, i)
-		set.destroy_proc(part)
-	}
-}
-
-@(private = "file")
 parts_remove_swap :: proc(set: ^Part_Set, target_idx: int) {
 	last_idx := set.parts_count - 1
 
 	target := parts_get_unchecked(set, target_idx)
 	last := parts_get_unchecked(set, last_idx)
 
-	if set.destroy_proc != nil do set.destroy_proc(target)
 	if target_idx != last_idx do mem.copy(target, last, set.part_size)
 
 	set.parts_count -= 1
-}
-
-@(private = "file")
-parts_append :: proc(set: ^Part_Set, part: rawptr) -> rawptr {
-	// `part` may point into this set, which growing would move.
-	data := uintptr(raw_data(set.parts_data))
-	in_pool :=
-		part != nil && uintptr(part) >= data && uintptr(part) < data + uintptr(len(set.parts_data))
-	offset := uintptr(part) - data
-
-	result := parts_allocate(set)
-
-	src := part
-	if in_pool do src = rawptr(uintptr(raw_data(set.parts_data)) + offset)
-	parts_write(set, result, src)
-
-	return result
-}
-
-@(private = "file")
-parts_allocate :: proc(set: ^Part_Set) -> rawptr {
-	parts_ensure_capacity(set, set.parts_count + 1)
-
-	part := parts_get_unchecked(set, set.parts_count)
-	set.parts_count += 1
-
-	return part
-}
-
-@(private = "file")
-parts_write :: proc(set: ^Part_Set, dst: rawptr, src: rawptr) {
-	if set.part_size == 0 do return
-
-	if src != nil {
-		mem.copy(dst, src, set.part_size)
-	} else {
-		mem.zero(dst, set.part_size)
-	}
 }
 
 /*

@@ -11,16 +11,9 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 	ecs.world_register_part(world, .Edit, Edit)
 	ecs.world_register_part(world, .Light, Light)
 
-	ecs.world_register_stash(world, .Platform, Platform, proc(stash: rawptr) {
-		delete((^Platform)(stash).events)
-	})
-
-	ecs.world_register_stash(world, .Renderer, Renderer, proc(stash: rawptr) {
-		renderer_destroy((^Renderer)(stash))
-	})
-
+	ecs.world_register_stash(world, .Platform, Platform)
+	ecs.world_register_stash(world, .Renderer, Renderer)
 	ecs.world_register_stash(world, .Ui, Ui)
-
 	ecs.world_register_stash(world, .Settings, Settings)
 
 	ecs.write_stash(world, .Platform, Platform).window = window
@@ -47,10 +40,11 @@ frame :: proc(world: ^World, events: []sdl.Event) {
 	append(list, ..events)
 
 	ecs.world_run_sync(world)
-	ecs.world_apply(world)
 }
 
 destroy :: proc(world: ^World) {
+	renderer_destroy(ecs.write_stash(world, .Renderer, Renderer))
+	delete(ecs.write_stash(world, .Platform, Platform).events)
 	ecs.world_destroy(world)
 }
 

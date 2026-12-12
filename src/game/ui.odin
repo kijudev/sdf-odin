@@ -227,7 +227,7 @@ system_ui :: proc(stuff: Stuff) {
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") {
 			thing := ecs.spawn(stuff)
-			ecs.set_later(
+			ecs.set_part(
 				stuff,
 				thing,
 				.Transform,
@@ -309,7 +309,7 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 	edit, is_edit := ecs.get_part(stuff, thing, .Edit, Edit)
 
 	kind: cstring = "Thing"
-	if ecs.has(stuff, thing, .Camera) do kind = "Camera"
+	if ecs.has_part(stuff, thing, .Camera) do kind = "Camera"
 	else if is_light do kind = light.kind == .Directional ? "Sun" : "Light"
 	else if is_edit do kind = PRIMITIVE_NAMES[primitive_index(edit.primitive)]
 
@@ -335,21 +335,21 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	}
 	imgui.EndDisabled()
 
-	imgui.BeginDisabled(ecs.has(stuff, thing, .Camera))
+	imgui.BeginDisabled(ecs.has_part(stuff, thing, .Camera))
 	if imgui.Button("Duplicate") do ui.selected = thing_duplicate(stuff, thing)
 	imgui.EndDisabled()
 
 	imgui.SameLine()
-	if imgui.Button("Destroy") do ecs.kill_later(stuff, thing)
+	if imgui.Button("Destroy") do ecs.kill(stuff, thing)
 }
 
 @(private = "file")
 thing_duplicate :: proc(stuff: Stuff, thing: Thing) -> Thing {
 	dup := ecs.spawn(stuff)
 
-	if t, ok := ecs.get_part(stuff, thing, .Transform, Transform); ok do ecs.set_later(stuff, dup, .Transform, t)
-	if e, ok := ecs.get_part(stuff, thing, .Edit, Edit); ok do ecs.set_later(stuff, dup, .Edit, e)
-	if l, ok := ecs.get_part(stuff, thing, .Light, Light); ok do ecs.set_later(stuff, dup, .Light, l)
+	if t, ok := ecs.get_part(stuff, thing, .Transform, Transform); ok do ecs.set_part(stuff, dup, .Transform, t)
+	if e, ok := ecs.get_part(stuff, thing, .Edit, Edit); ok do ecs.set_part(stuff, dup, .Edit, e)
+	if l, ok := ecs.get_part(stuff, thing, .Light, Light); ok do ecs.set_part(stuff, dup, .Light, l)
 
 	return dup
 }
@@ -366,18 +366,18 @@ spawn_pos :: proc(stuff: Stuff) -> Vec3 {
 part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
 	#partial switch kind {
 	case .Transform:
-		ecs.set_later(
+		ecs.set_part(
 			stuff,
 			thing,
 			.Transform,
 			Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY},
 		)
 	case .Camera:
-		ecs.set_later(stuff, thing, .Camera, CAMERA_DEFAULT)
+		ecs.set_part(stuff, thing, .Camera, CAMERA_DEFAULT)
 	case .Edit:
-		ecs.set_later(stuff, thing, .Edit, EDIT_DEFAULT)
+		ecs.set_part(stuff, thing, .Edit, EDIT_DEFAULT)
 	case .Light:
-		ecs.set_later(stuff, thing, .Light, LIGHT_DEFAULT)
+		ecs.set_part(stuff, thing, .Light, LIGHT_DEFAULT)
 	}
 }
 
@@ -413,12 +413,15 @@ ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, insp
 	)
 
 	imgui.SameLine(x - imgui.CalcTextSize("Remove").x - 2 * imgui.GetStyle().FramePadding.x)
-	if imgui.Button("Remove") do ecs.remove_later(stuff, thing, kind)
+	remove := imgui.Button("Remove")
 
 	if open {
 		inspect(part)
 		imgui.TreePop()
 	}
+
+	// Removing moves another part into this one's slot, so it goes after the last use of `part`.
+	if remove do ecs.remove_part(stuff, thing, kind)
 }
 
 // >----------------------------------------------------------------- Inspectors
