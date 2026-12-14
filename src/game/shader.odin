@@ -3,9 +3,6 @@ package game
 import "core:log"
 import sdl "vendor:sdl3"
 
-SHADER_VERTEX :: #load("../../build/shaders/vertex.spv")
-SHADER_FRAGMENT :: #load("../../build/shaders/fragment.spv")
-
 shader_load :: proc(
 	device: ^sdl.GPUDevice,
 	code: []byte,

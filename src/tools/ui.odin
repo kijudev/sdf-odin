@@ -1,9 +1,10 @@
-package game
+package tools
 
 import "../../libs/ecs"
 import imgui "../../libs/imgui"
 import imgui_sdl "../../libs/imgui/imgui_impl_sdl3"
 import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
+import "../game"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
@@ -12,13 +13,10 @@ import sdl "vendor:sdl3"
 // >------------------------------------------------------------------- Ui Stash
 
 Ui :: struct {
-	show_demo:      bool,
-	wants_keyboard: bool,
-	selected:       Thing,
-	gizmo:          Gizmo,
-	clipboard:      Maybe(Clipboard),
-	snapshot:       Clipboard,
-	snapshot_thing: Thing,
+	show_demo: bool,
+	selected:  Thing,
+	gizmo:     Gizmo,
+	clipboard: Maybe(Scratch),
 }
 
 ui_init :: proc(device: ^sdl.GPUDevice, window: ^sdl.Window) {
@@ -45,18 +43,6 @@ ui_destroy :: proc() {
 }
 
 // >---------------------------------------------------------------------- Style
-
-UI_FONT :: #load("../../assets/fonts/DMMono-Medium.ttf")
-UI_FONT_SIZE :: 15
-
-UI_BG :: 0x161616
-UI_RAISED :: 0x242424
-UI_HOVER :: 0x323232
-UI_BORDER :: 0x484848
-UI_TEXT :: 0xE4E4E4
-UI_GREY :: 0x888888
-UI_ACTIVE :: 0x404040
-UI_ACCENT :: 0xB4B4B4
 
 ui_style :: proc(scale: f32) {
 	font := imgui.MemAlloc(len(UI_FONT))
@@ -103,68 +89,68 @@ ui_style :: proc(scale: f32) {
 	imgui.Style_ScaleAllSizes(style, scale)
 	style.FontScaleDpi = scale
 
-	ui_color(style, .Text, rgb(UI_TEXT))
-	ui_color(style, .TextDisabled, rgb(UI_GREY))
-	ui_color(style, .WindowBg, rgb(UI_BG))
+	ui_color(style, .Text, hex_to_rgb(UI_TEXT))
+	ui_color(style, .TextDisabled, hex_to_rgb(UI_GREY))
+	ui_color(style, .WindowBg, hex_to_rgb(UI_BG))
 	ui_color(style, .ChildBg, {0, 0, 0, 0})
-	ui_color(style, .PopupBg, rgb(UI_BG))
-	ui_color(style, .Border, rgb(UI_BORDER))
+	ui_color(style, .PopupBg, hex_to_rgb(UI_BG))
+	ui_color(style, .Border, hex_to_rgb(UI_BORDER))
 	ui_color(style, .BorderShadow, {0, 0, 0, 0})
 
-	ui_color(style, .FrameBg, rgb(UI_RAISED))
-	ui_color(style, .FrameBgHovered, rgb(UI_HOVER))
-	ui_color(style, .FrameBgActive, rgb(UI_HOVER))
+	ui_color(style, .FrameBg, hex_to_rgb(UI_RAISED))
+	ui_color(style, .FrameBgHovered, hex_to_rgb(UI_HOVER))
+	ui_color(style, .FrameBgActive, hex_to_rgb(UI_HOVER))
 
-	ui_color(style, .TitleBg, rgb(UI_RAISED))
-	ui_color(style, .TitleBgActive, rgb(UI_ACTIVE))
-	ui_color(style, .TitleBgCollapsed, rgb(UI_RAISED))
-	ui_color(style, .MenuBarBg, rgb(UI_RAISED))
+	ui_color(style, .TitleBg, hex_to_rgb(UI_RAISED))
+	ui_color(style, .TitleBgActive, hex_to_rgb(UI_ACTIVE))
+	ui_color(style, .TitleBgCollapsed, hex_to_rgb(UI_RAISED))
+	ui_color(style, .MenuBarBg, hex_to_rgb(UI_RAISED))
 
-	ui_color(style, .ScrollbarBg, rgb(UI_BG))
-	ui_color(style, .ScrollbarGrab, rgb(UI_BORDER))
-	ui_color(style, .ScrollbarGrabHovered, rgb(UI_ACCENT))
-	ui_color(style, .ScrollbarGrabActive, rgb(UI_GREY))
+	ui_color(style, .ScrollbarBg, hex_to_rgb(UI_BG))
+	ui_color(style, .ScrollbarGrab, hex_to_rgb(UI_BORDER))
+	ui_color(style, .ScrollbarGrabHovered, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .ScrollbarGrabActive, hex_to_rgb(UI_GREY))
 
-	ui_color(style, .CheckMark, rgb(UI_ACCENT))
-	ui_color(style, .SliderGrab, rgb(UI_ACCENT))
-	ui_color(style, .SliderGrabActive, rgb(UI_GREY))
+	ui_color(style, .CheckMark, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .SliderGrab, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .SliderGrabActive, hex_to_rgb(UI_GREY))
 
-	ui_color(style, .Button, rgb(UI_RAISED))
-	ui_color(style, .ButtonHovered, rgb(UI_HOVER))
-	ui_color(style, .ButtonActive, rgb(UI_ACTIVE))
+	ui_color(style, .Button, hex_to_rgb(UI_RAISED))
+	ui_color(style, .ButtonHovered, hex_to_rgb(UI_HOVER))
+	ui_color(style, .ButtonActive, hex_to_rgb(UI_ACTIVE))
 
-	ui_color(style, .Header, rgb(UI_RAISED))
-	ui_color(style, .HeaderHovered, rgb(UI_HOVER))
-	ui_color(style, .HeaderActive, rgb(UI_ACTIVE))
+	ui_color(style, .Header, hex_to_rgb(UI_RAISED))
+	ui_color(style, .HeaderHovered, hex_to_rgb(UI_HOVER))
+	ui_color(style, .HeaderActive, hex_to_rgb(UI_ACTIVE))
 
-	ui_color(style, .Separator, rgb(UI_BORDER))
-	ui_color(style, .SeparatorHovered, rgb(UI_ACCENT))
-	ui_color(style, .SeparatorActive, rgb(UI_GREY))
+	ui_color(style, .Separator, hex_to_rgb(UI_BORDER))
+	ui_color(style, .SeparatorHovered, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .SeparatorActive, hex_to_rgb(UI_GREY))
 
-	ui_color(style, .ResizeGrip, rgb(UI_BORDER))
-	ui_color(style, .ResizeGripHovered, rgb(UI_ACCENT))
-	ui_color(style, .ResizeGripActive, rgb(UI_GREY))
+	ui_color(style, .ResizeGrip, hex_to_rgb(UI_BORDER))
+	ui_color(style, .ResizeGripHovered, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .ResizeGripActive, hex_to_rgb(UI_GREY))
 
-	ui_color(style, .Tab, rgb(UI_RAISED))
-	ui_color(style, .TabHovered, rgb(UI_HOVER))
-	ui_color(style, .TabSelected, rgb(UI_BG))
-	ui_color(style, .TabSelectedOverline, rgb(UI_ACCENT))
-	ui_color(style, .TabDimmed, rgb(UI_RAISED))
-	ui_color(style, .TabDimmedSelected, rgb(UI_BG))
-	ui_color(style, .TabDimmedSelectedOverline, rgb(UI_GREY))
+	ui_color(style, .Tab, hex_to_rgb(UI_RAISED))
+	ui_color(style, .TabHovered, hex_to_rgb(UI_HOVER))
+	ui_color(style, .TabSelected, hex_to_rgb(UI_BG))
+	ui_color(style, .TabSelectedOverline, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .TabDimmed, hex_to_rgb(UI_RAISED))
+	ui_color(style, .TabDimmedSelected, hex_to_rgb(UI_BG))
+	ui_color(style, .TabDimmedSelectedOverline, hex_to_rgb(UI_GREY))
 
-	ui_color(style, .TreeLines, rgb(UI_BORDER))
-	ui_color(style, .InputTextCursor, rgb(UI_TEXT))
-	ui_color(style, .TextSelectedBg, rgb(UI_ACTIVE))
-	ui_color(style, .TextLink, rgb(UI_ACCENT))
-	ui_color(style, .NavCursor, rgb(UI_ACCENT))
-	ui_color(style, .PlotLines, rgb(UI_ACCENT))
-	ui_color(style, .PlotLinesHovered, rgb(UI_GREY))
-	ui_color(style, .PlotHistogram, rgb(UI_ACCENT))
-	ui_color(style, .PlotHistogramHovered, rgb(UI_GREY))
-	ui_color(style, .TableHeaderBg, rgb(UI_RAISED))
-	ui_color(style, .TableBorderStrong, rgb(UI_BORDER))
-	ui_color(style, .TableBorderLight, rgb(UI_RAISED))
+	ui_color(style, .TreeLines, hex_to_rgb(UI_BORDER))
+	ui_color(style, .InputTextCursor, hex_to_rgb(UI_TEXT))
+	ui_color(style, .TextSelectedBg, hex_to_rgb(UI_ACTIVE))
+	ui_color(style, .TextLink, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .NavCursor, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .PlotLines, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .PlotLinesHovered, hex_to_rgb(UI_GREY))
+	ui_color(style, .PlotHistogram, hex_to_rgb(UI_ACCENT))
+	ui_color(style, .PlotHistogramHovered, hex_to_rgb(UI_GREY))
+	ui_color(style, .TableHeaderBg, hex_to_rgb(UI_RAISED))
+	ui_color(style, .TableBorderStrong, hex_to_rgb(UI_BORDER))
+	ui_color(style, .TableBorderLight, hex_to_rgb(UI_RAISED))
 	ui_color(style, .ModalWindowDimBg, {0, 0, 0, 0.5})
 }
 
@@ -173,15 +159,11 @@ ui_color :: proc(style: ^imgui.Style, col: imgui.Col, color: imgui.Vec4) {
 	style.Colors[int(col)] = color
 }
 
-rgb :: proc(hex: u32) -> imgui.Vec4 {
-	return {f32(hex >> 16 & 0xFF) / 255, f32(hex >> 8 & 0xFF) / 255, f32(hex & 0xFF) / 255, 1}
-}
-
 // >-------------------------------------------------------------------- Systems
 
 system_ui_begin :: proc(stuff: Stuff) {
-	ui := ecs.write_stash(stuff, .Ui, Ui)
-	list := &ecs.write_stash(stuff, .Platform, Platform).events
+	platform := ecs.write_stash(stuff, .Platform, game.Platform)
+	list := &platform.events
 	io := imgui.GetIO()
 
 	kept := 0
@@ -205,7 +187,7 @@ system_ui_begin :: proc(stuff: Stuff) {
 	imgui_sdl.NewFrame()
 	imgui.NewFrame()
 
-	ui.wants_keyboard = io.WantCaptureKeyboard
+	platform.keyboard_captured = io.WantCaptureKeyboard
 }
 
 system_ui :: proc(stuff: Stuff) {
@@ -223,9 +205,10 @@ system_ui :: proc(stuff: Stuff) {
 		}
 
 		imgui.SeparatorText("Settings")
-		settings := ecs.write_stash(stuff, .Settings, Settings)
-		ui_inspect_section("Sky", &settings.sky, SKY_DEFAULT, inspect_sky)
-		ui_inspect_section("March", &settings.march, MARCH_DEFAULT, inspect_march)
+		settings := ecs.get_stash(stuff, .Settings, game.Settings)
+		ui_inspect_section("Sky", &settings.sky, game.SKY_DEFAULT, inspect_sky)
+		ui_inspect_section("March", &settings.march, game.MARCH_DEFAULT, inspect_march)
+		stash_log_if_changed(stuff, .Settings, settings)
 
 		imgui.SeparatorText("History")
 		ui_history(stuff)
@@ -265,32 +248,33 @@ system_ui :: proc(stuff: Stuff) {
 
 @(private = "file")
 ui_history :: proc(stuff: Stuff) {
-	history := get_history(stuff)
-	applied := ecs.history_count_undo(history)
-	total := applied + ecs.history_count_redo(history)
+	history := ecs.write_stash(stuff, .History, History)
+	applied_count := ecs.history_count_undo(history)
+	total_count := applied_count + ecs.history_count_redo(history)
 
-	imgui.BeginDisabled(applied == 0)
+	imgui.BeginDisabled(applied_count == 0)
 	if imgui.Button("Undo") do history_undo(stuff)
 	imgui.EndDisabled()
 
 	imgui.SameLine()
-	imgui.BeginDisabled(applied == total)
+	imgui.BeginDisabled(applied_count == total_count)
 	if imgui.Button("Redo") do history_redo(stuff)
 	imgui.EndDisabled()
 
 	if imgui.BeginChild("history", {0, 160}, {.Borders}) {
-		if imgui.Selectable("Initial", applied == 0) do history_jump(stuff, 0)
+		if imgui.Selectable("Initial", applied_count == 0) do history_jump(stuff, 0)
 
-		for i in 0 ..< total {
-			undone := i >= applied
+		for i in 0 ..< total_count {
+			undone := i >= applied_count
 			if undone do imgui.PushStyleColorImVec4(.Text, imgui.GetStyleColorVec4(.TextDisabled)^)
 
 			label := fmt.ctprintf("%s##%d", ecs.history_label(history, i), i)
-			if imgui.Selectable(label, applied == i + 1) do history_jump(stuff, i + 1)
+			if imgui.Selectable(label, applied_count == i + 1) do history_jump(stuff, i + 1)
 
 			if undone do imgui.PopStyleColor()
 		}
 	}
+
 	imgui.EndChild()
 }
 
@@ -344,8 +328,8 @@ ui_controls :: proc(gizmo: Gizmo) {
 
 @(private = "file")
 thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
-	light, is_light := ecs.get_part(stuff, thing, .Light, Light)
-	edit, is_edit := ecs.get_part(stuff, thing, .Edit, Edit)
+	light, is_light := ecs.get_part(stuff, thing, .Light, game.Light)
+	edit, is_edit := ecs.get_part(stuff, thing, .Edit, game.Edit)
 
 	kind: cstring = "Thing"
 	if ecs.has_part(stuff, thing, .Camera) do kind = "Camera"
@@ -357,18 +341,18 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 
 @(private = "file")
 ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
-	ui_inspect_part(stuff, thing, .Transform, Transform, inspect_transform)
-	ui_inspect_part(stuff, thing, .Camera, Camera, inspect_camera)
-	ui_inspect_part(stuff, thing, .Edit, Edit, inspect_edit)
-	ui_inspect_part(stuff, thing, .Light, Light, inspect_light)
+	ui_inspect_part(stuff, thing, .Transform, game.Transform, inspect_transform)
+	ui_inspect_part(stuff, thing, .Camera, game.Camera, inspect_camera)
+	ui_inspect_part(stuff, thing, .Edit, game.Edit, inspect_edit)
+	ui_inspect_part(stuff, thing, .Light, game.Light, inspect_light)
 
 	editable := can_edit(stuff, thing)
-	missing := PART_KINDS - ecs.get_part_kinds(stuff, thing)
+	missing := game.PART_KINDS - ecs.get_part_kinds(stuff, thing)
 
 	imgui.BeginDisabled(missing == {} || !editable)
 	if imgui.BeginCombo("##add_part", "Add part", {.NoArrowButton}) {
 		for kind in missing {
-			if imgui.Selectable(fmt.ctprintf("%v", kind)) do part_add(stuff, thing, kind)
+			if imgui.Selectable(fmt.ctprintf("%v", kind)) do part_add_default(stuff, thing, kind)
 		}
 
 		imgui.EndCombo()
@@ -384,10 +368,10 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 }
 
 spawn_pos :: proc(stuff: Stuff) -> Vec3 {
-	camera, pos, ok := camera_first(stuff)
+	camera, pos, ok := game.camera_first(stuff)
 	if !ok do return {}
 
-	return pos + camera_forward(camera) * 3
+	return pos + game.camera_forward(camera) * 3
 }
 
 @(private = "file")
@@ -409,8 +393,8 @@ ui_inspect_section :: proc(label: cstring, value: ^$T, default: T, inspect: proc
 
 @(private = "file")
 ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, inspect: proc(_: ^T)) {
-	part := ecs.write_part(stuff, thing, kind, T)
-	if part == nil do return
+	part, ok := ecs.get_part(stuff, thing, kind, T)
+	if !ok do return
 
 	imgui.PushIDInt(i32(kind))
 	defer imgui.PopID()
@@ -421,53 +405,56 @@ ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, insp
 		{.DefaultOpen, .SpanAvailWidth, .FramePadding, .AllowOverlap},
 	)
 
+	editable := can_edit(stuff, thing)
 	imgui.SameLine(x - imgui.CalcTextSize("Remove").x - 2 * imgui.GetStyle().FramePadding.x)
-	imgui.BeginDisabled(!can_edit(stuff, thing))
+	imgui.BeginDisabled(!editable)
 	remove := imgui.Button("Remove")
 	imgui.EndDisabled()
 
 	if open {
-		inspect(part)
+		inspect(&part)
 		imgui.TreePop()
 	}
 
-	// Removing moves another part into this one's slot, so it goes after the last use of `part`.
+	if editable do part_log_if_changed(stuff, thing, kind, part)
+	else do ecs.set_part(stuff, thing, kind, part)
+
 	if remove do part_remove(stuff, thing, kind)
 }
 
 // >----------------------------------------------------------------- Inspectors
 
 @(private = "file")
-inspect_transform :: proc(t: ^Transform) {
-	drag3("pos", &t.pos)
-	inspect_quat("rot", &t.rot)
+inspect_transform :: proc(t: ^game.Transform) {
+	drag_vec3("pos", &t.pos)
+	quat("rot", &t.rot)
 }
 
 @(private = "file")
-inspect_camera :: proc(c: ^Camera) {
-	drag("yaw", &c.yaw)
-	slider("pitch", &c.pitch, -1.55, 1.55)
-	slider("focal_length", &c.focal_length, 0.1, 5)
-	drag("move_speed", &c.move_speed, 0)
-	drag("fast_mult", &c.fast_mult, 1)
-	slider("sensitivity", &c.sensitivity, 0, 0.02, "%.4f")
+inspect_camera :: proc(c: ^game.Camera) {
+	drag_f32("yaw", &c.yaw)
+	slider_f32("pitch", &c.pitch, -1.55, 1.55)
+	slider_f32("focal_length", &c.focal_length, 0.1, 5)
+	drag_f32("move_speed", &c.move_speed, 0)
+	drag_f32("fast_mult", &c.fast_mult, 1)
+	slider_f32("sensitivity", &c.sensitivity, 0, 0.02, "%.4f")
 }
 
 @(private = "file")
 PRIMITIVE_NAMES := [?]cstring{"Sphere", "Box", "Torus", "Capsule", "Cylinder"}
 
 @(private = "file")
-primitive_index :: proc(primitive: Primitive) -> int {
+primitive_index :: proc(primitive: game.Primitive) -> int {
 	switch _ in primitive {
-	case Sphere:
+	case game.Sphere:
 		return 0
-	case Box:
+	case game.Box:
 		return 1
-	case Torus:
+	case game.Torus:
 		return 2
-	case Capsule:
+	case game.Capsule:
 		return 3
-	case Cylinder:
+	case game.Cylinder:
 		return 4
 	}
 
@@ -475,13 +462,13 @@ primitive_index :: proc(primitive: Primitive) -> int {
 }
 
 @(private = "file")
-inspect_edit :: proc(e: ^Edit) {
-	defaults := [?]Primitive {
-		Sphere{0.5},
-		Box{{0.5, 0.5, 0.5}},
-		Torus{0.5, 0.15},
-		Capsule{0.5, 0.25},
-		Cylinder{0.5, 0.25},
+inspect_edit :: proc(e: ^game.Edit) {
+	defaults := [?]game.Primitive {
+		game.Sphere{0.5},
+		game.Box{{0.5, 0.5, 0.5}},
+		game.Torus{0.5, 0.15},
+		game.Capsule{0.5, 0.25},
+		game.Cylinder{0.5, 0.25},
 	}
 
 	index := primitive_index(e.primitive)
@@ -494,41 +481,41 @@ inspect_edit :: proc(e: ^Edit) {
 
 	imgui.Indent()
 	switch &s in e.primitive {
-	case Sphere:
-		drag("radius", &s.radius, 0)
-	case Box:
-		drag3("half_extents", &s.half_extents, 0)
-	case Torus:
-		drag("major_radius", &s.major_radius, 0)
-		drag("minor_radius", &s.minor_radius, 0)
-	case Capsule:
-		drag("half_height", &s.half_height, 0)
-		drag("radius", &s.radius, 0)
-	case Cylinder:
-		drag("half_height", &s.half_height, 0)
-		drag("radius", &s.radius, 0)
+	case game.Sphere:
+		drag_f32("radius", &s.radius, 0)
+	case game.Box:
+		drag_vec3("half_extents", &s.half_extents, 0)
+	case game.Torus:
+		drag_f32("major_radius", &s.major_radius, 0)
+		drag_f32("minor_radius", &s.minor_radius, 0)
+	case game.Capsule:
+		drag_f32("half_height", &s.half_height, 0)
+		drag_f32("radius", &s.radius, 0)
+	case game.Cylinder:
+		drag_f32("half_height", &s.half_height, 0)
+		drag_f32("radius", &s.radius, 0)
 	}
 
 	imgui.Unindent()
 
 	if imgui.BeginCombo("op", fmt.ctprintf("%v", e.op)) {
-		for op in Edit_Op {
+		for op in game.Edit_Op {
 			if imgui.Selectable(fmt.ctprintf("%v", op), op == e.op) do e.op = op
 		}
 		imgui.EndCombo()
 	}
 
-	slider("k", &e.k, 0, 1)
+	slider_f32("k", &e.k, 0, 1)
 	imgui.DragInt("order", &e.order, 0.1)
 	color("color", &e.color)
-	slider("color_blend", &e.color_blend, 0, 1)
-	slider("color_noise", &e.color_noise, 0, 1)
-	drag("color_noise_scale", &e.color_noise_scale, 0)
-	slider("color_hue", &e.color_hue, 0, 1)
-	drag("normal_noise", &e.normal_noise, 0)
-	drag("normal_noise_scale", &e.normal_noise_scale, 0)
+	slider_f32("color_blend", &e.color_blend, 0, 1)
+	slider_f32("color_noise", &e.color_noise, 0, 1)
+	drag_f32("color_noise_scale", &e.color_noise_scale, 0)
+	slider_f32("color_hue", &e.color_hue, 0, 1)
+	drag_f32("normal_noise", &e.normal_noise, 0)
+	drag_f32("normal_noise_scale", &e.normal_noise_scale, 0)
 	if imgui.BeginCombo("noise_space", fmt.ctprintf("%v", e.noise_space)) {
-		for space in Noise_Space {
+		for space in game.Noise_Space {
 			if imgui.Selectable(fmt.ctprintf("%v", space), space == e.noise_space) do e.noise_space = space
 		}
 		imgui.EndCombo()
@@ -543,24 +530,24 @@ inspect_edit :: proc(e: ^Edit) {
 }
 
 @(private = "file")
-inspect_repeat :: proc(e: ^Edit) {
+inspect_repeat :: proc(e: ^game.Edit) {
 	r := &e.repeat
 	imgui.DragInt3("count", &r.count, 0.05, 1, 64, "%d", {.ClampOnInput})
-	drag3("spacing", &r.spacing, 0)
+	drag_vec3("spacing", &r.spacing, 0)
 
-	_, spacing := repeat_grid(e^)
+	_, spacing := game.repeat_grid(e^)
 	if spacing != r.spacing do imgui.TextDisabled("used: %.3f %.3f %.3f", f64(spacing.x), f64(spacing.y), f64(spacing.z))
 
-	slider("jitter", &r.jitter, 0, 0.9)
-	slider("thin", &r.thin, 0, 1)
-	slider("offset", &r.offset, 0, 1)
-	drag("clump", &r.clump, 0)
+	slider_f32("jitter", &r.jitter, 0, 0.9)
+	slider_f32("thin", &r.thin, 0, 1)
+	slider_f32("offset", &r.offset, 0, 1)
+	drag_f32("clump", &r.clump, 0)
 }
 
 @(private = "file")
-inspect_displacement :: proc(d: ^Displacement) {
+inspect_displacement :: proc(d: ^game.Displacement) {
 	if imgui.BeginCombo("kind", fmt.ctprintf("%v", d.kind)) {
-		for kind in Displacement_Kind {
+		for kind in game.Displacement_Kind {
 			if imgui.Selectable(fmt.ctprintf("%v", kind), kind == d.kind) do d.kind = kind
 		}
 		imgui.EndCombo()
@@ -568,79 +555,82 @@ inspect_displacement :: proc(d: ^Displacement) {
 
 	if d.kind == .None do return
 
-	drag("amount", &d.amount, 0)
-	drag("scale", &d.scale, 0.001)
-	slider("gain", &d.gain, 0, 1)
+	drag_f32("amount", &d.amount, 0)
+	drag_f32("scale", &d.scale, 0.001)
+	slider_f32("gain", &d.gain, 0, 1)
 	imgui.SliderInt("octaves", &d.octaves, 1, 16)
-	if d.kind == .Height do drag("falloff", &d.falloff, 0)
-	slider("step", &d.step, 0.05, 1)
+	if d.kind == .Height do drag_f32("falloff", &d.falloff, 0)
+	slider_f32("step", &d.step, 0.05, 1)
 }
 
 @(private = "file")
-inspect_light :: proc(l: ^Light) {
+inspect_light :: proc(l: ^game.Light) {
 	if imgui.BeginCombo("kind", fmt.ctprintf("%v", l.kind)) {
-		for kind in Light_Kind {
+		for kind in game.Light_Kind {
 			if imgui.Selectable(fmt.ctprintf("%v", kind), kind == l.kind) do l.kind = kind
 		}
+
 		imgui.EndCombo()
 	}
 
-	if l.kind == .Directional do drag3("dir", &l.dir)
+	if l.kind == .Directional do drag_vec3("dir", &l.dir)
 	color("color", &l.color)
-	slider("intensity", &l.intensity, 0, 10)
+	slider_f32("intensity", &l.intensity, 0, 10)
 }
 
 @(private = "file")
-inspect_sky :: proc(s: ^Sky) {
+inspect_sky :: proc(s: ^game.Sky) {
 	color("horizon", &s.horizon)
 	color("zenith", &s.zenith)
-	slider("fog_distance", &s.fog_distance, 1, 500)
-	slider("ambient", &s.ambient, 0, 2)
-	slider("sun_sharpness", &s.sun_sharpness, 10, 5000)
-	slider("glow_strength", &s.glow_strength, 0, 1)
-	slider("glow_sharpness", &s.glow_sharpness, 1, 64)
+	slider_f32("fog_distance", &s.fog_distance, 1, 500)
+	slider_f32("ambient", &s.ambient, 0, 2)
+	slider_f32("sun_sharpness", &s.sun_sharpness, 10, 5000)
+	slider_f32("glow_strength", &s.glow_strength, 0, 1)
+	slider_f32("glow_sharpness", &s.glow_sharpness, 1, 64)
 }
 
 @(private = "file")
-inspect_march :: proc(m: ^March) {
-	imgui.SliderInt("max_steps", &m.max_steps, 1, 1024)
-	slider("max_dist", &m.max_dist, 1, 500)
-	slider("surf_eps", &m.surf_eps, 0.0001, 0.01, "%.4f")
-	imgui.SliderInt("shadow_steps", &m.shadow_steps, 1, 512)
-	slider("shadow_k", &m.shadow_k, 1, 64)
-	slider("shadow_lod", &m.shadow_lod, 1, 16)
-	slider("normal_eps", &m.normal_eps, 0.0001, 0.01, "%.4f")
-	slider("lod_pixels", &m.lod_pixels, 0.25, 8)
-	imgui.SliderInt("normal_octaves", &m.normal_octaves, 0, 8)
+inspect_march :: proc(m: ^game.March) {
+	slider_i32("max_iters", &m.max_steps, 1, 1024)
+	slider_f32("max_dist", &m.max_dist, 1, 500)
+	slider_f32("surf_eps", &m.surf_eps, 0.0001, 0.01, "%.4f")
+	slider_i32("shadow_res", &m.shadow_steps, 1, 4096)
+	slider_f32("shadow_k", &m.shadow_k, 1, 64)
+	slider_f32("shadow_lod", &m.shadow_lod, 1, 16)
+	slider_f32("normal_eps", &m.normal_eps, 0.0001, 0.01, "%.4f")
+	slider_f32("lod_pixels", &m.lod_pixels, 0.25, 8)
+	slider_i32("normal_scale", &m.normal_octaves, 0, 16)
 }
 
 // >------------------------------------------------------------------ Internals
 
 @(private = "file")
-DRAG_SPEED :: 0.01
-
-@(private = "file")
-slider :: proc(label: cstring, v: ^f32, lo, hi: f32, format: cstring = "%.3f") {
+slider_f32 :: proc(label: cstring, v: ^f32, lo, hi: f32, format: cstring = "%.3f") {
 	imgui.SliderFloat(label, v, lo, hi, format, {.ClampOnInput})
 }
 
 @(private = "file")
-drag :: proc(label: cstring, v: ^f32, lo := min(f32), hi := max(f32)) {
+slider_i32 :: proc(label: cstring, v: ^i32, lo, hi: i32, format: cstring = "%d") {
+	imgui.SliderInt(label, v, lo, hi, format, {.ClampOnInput})
+}
+
+@(private = "file")
+drag_f32 :: proc(label: cstring, v: ^f32, lo := min(f32), hi := max(f32)) {
 	imgui.DragFloat(label, v, DRAG_SPEED, lo, hi, "%.3f", {.ClampOnInput})
 }
 
 @(private = "file")
-drag3 :: proc(label: cstring, v: ^Vec3, lo := min(f32), hi := max(f32)) {
+drag_vec3 :: proc(label: cstring, v: ^Vec3, lo := min(f32), hi := max(f32)) {
 	imgui.DragFloat3(label, v, DRAG_SPEED, lo, hi, "%.3f", {.ClampOnInput})
 }
 
 @(private = "file")
-color :: proc(label: cstring, c: ^Color) {
+color :: proc(label: cstring, c: ^game.Color) {
 	imgui.ColorEdit3(label, (^[3]f32)(c), {.Float})
 }
 
 @(private = "file")
-inspect_quat :: proc(label: cstring, q: ^Quat) {
+quat :: proc(label: cstring, q: ^Quat) {
 	x, y, z := linalg.euler_angles_xyz_from_quaternion(q^)
 	degrees := [3]f32{math.to_degrees(x), math.to_degrees(y), math.to_degrees(z)}
 

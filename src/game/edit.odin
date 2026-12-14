@@ -67,7 +67,6 @@ Repeat :: struct {
 	clump:   f32,
 }
 
-// Must match the NOISE_* constants in the shader.
 Noise_Space :: enum u32 {
 	Copy,
 	Edit,
@@ -109,7 +108,6 @@ EDIT_DEFAULT :: Edit {
 	repeat = {count = 1},
 }
 
-// Must match the KIND_* constants in the shader.
 Primitive_Kind_Gpu :: enum u32 {
 	Sphere,
 	Box,
@@ -153,7 +151,7 @@ Edit_Gpu :: struct {
 
 #assert(size_of(Edit_Gpu) == 192)
 
-edit_gpu :: proc(transform: Transform, edit: Edit) -> Edit_Gpu {
+edit_gpu_make :: proc(transform: Transform, edit: Edit) -> Edit_Gpu {
 	d := edit.displacement
 
 	gpu := Edit_Gpu {
@@ -262,7 +260,7 @@ edit_spawn :: proc(stuff: Stuff, pos: Vec3, edit: Edit) -> Thing {
 	return thing
 }
 
-primitive_scaled :: proc(primitive: Primitive, axis: int, factor: f32) -> Primitive {
+primitive_scale :: proc(primitive: Primitive, axis: int, factor: f32) -> Primitive {
 	vertical := axis == 1 || axis < 0
 	horizontal := axis != 1
 

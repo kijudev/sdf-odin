@@ -8,9 +8,6 @@ import "core:math/linalg"
 import "core:slice"
 import sdl "vendor:sdl3"
 
-MAX_EDITS :: 16
-MAX_LIGHTS :: 8
-
 Light_Gpu :: struct {
 	pos_or_dir: Vec3,
 	kind:       Light_Kind,
@@ -47,14 +44,11 @@ renderer_init :: proc(r: ^Renderer, window: ^sdl.Window) {
 	if !sdl.ClaimWindowForGPUDevice(r.device, window) do log.panicf("SDL_ClaimWindowForGPUDevice failed: %s", sdl.GetError())
 
 	renderer_create_pipeline(r)
-
-	ui_init(r.device, window)
 }
 
 renderer_destroy :: proc(r: ^Renderer) {
 	if r.device == nil do return
 	_ = sdl.WaitForGPUIdle(r.device)
-	ui_destroy()
 
 	sdl.ReleaseGPUGraphicsPipeline(r.device, r.pipeline)
 
@@ -112,8 +106,8 @@ renderer_draw :: proc(
 			resolution = {f32(w), f32(h)},
 			time       = time,
 			camera     = camera,
-			sky        = sky_gpu(settings.sky),
-			march      = march_gpu(settings.march),
+			sky        = sky_gpu_make(settings.sky),
+			march      = march_gpu_make(settings.march),
 		}
 
 		edit_count := min(len(edits), MAX_EDITS)
@@ -190,7 +184,7 @@ system_render :: proc(stuff: Stuff) {
 	})
 
 	edits := make([]Edit_Gpu, len(sorted), context.temp_allocator)
-	for e, i in sorted do edits[i] = edit_gpu(e.transform, e.edit)
+	for e, i in sorted do edits[i] = edit_gpu_make(e.transform, e.edit)
 
 	lights := make([dynamic]Light_Gpu, context.temp_allocator)
 	light_query := ecs.query_make(stuff, {.Light}, {})

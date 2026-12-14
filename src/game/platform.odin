@@ -9,6 +9,9 @@ Platform :: struct {
 	dt:         f32,
 	t:          f32,
 	last_ticks: u64,
+
+	// Set when a tool takes the keyboard, so the game ignores held keys.
+	keyboard_captured: bool,
 }
 
 system_time :: proc(stuff: Stuff) {

@@ -1,20 +1,11 @@
-package game
+package tools
 
 import "../../libs/ecs"
 import imgui "../../libs/imgui"
+import "../game"
 import "core:math"
 import "core:math/linalg"
 import sdl "vendor:sdl3"
-
-GIZMO_SIZE :: 90
-GIZMO_GRAB :: 8
-GIZMO_THICKNESS :: 2
-GIZMO_HANDLE :: 5
-GIZMO_RING_SEGMENTS :: 64
-
-GIZMO_X :: 0xD06A6A
-GIZMO_Y :: 0x7FB06F
-GIZMO_Z :: 0x6A8ED0
 
 Gizmo_Mode :: enum {
 	Translate,
@@ -35,8 +26,8 @@ Gizmo :: struct {
 	local:           bool,
 	hot:             Gizmo_Handle,
 	active:          Gizmo_Handle,
-	start_transform: Transform,
-	start_primitive: Primitive,
+	start_transform: game.Transform,
+	start_primitive: game.Primitive,
 	start_mouse:     Vec2,
 	start_hit:       Vec3,
 	axis:            Vec3,
@@ -45,35 +36,35 @@ Gizmo :: struct {
 
 system_gizmo :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
-	platform := ecs.write_stash(stuff, .Platform, Platform)
-	g := &ui.gizmo
+	platform := ecs.write_stash(stuff, .Platform, game.Platform)
+	gizmo := &ui.gizmo
 
 	for ev in platform.events {
 		if ev.type != .KEY_DOWN || ev.key.repeat do continue
 
 		#partial switch ev.key.scancode {
 		case ._1:
-			g.mode, g.active = .Translate, .None
+			gizmo.mode, gizmo.active = .Translate, .None
 		case ._2:
-			g.mode, g.active = .Rotate, .None
+			gizmo.mode, gizmo.active = .Rotate, .None
 		case ._3:
-			g.mode, g.active = .Scale, .None
+			gizmo.mode, gizmo.active = .Scale, .None
 		case .L:
-			g.local = !g.local
+			gizmo.local = !gizmo.local
 		}
 	}
 
 	thing := ui.selected
 	if !ecs.is_alive(stuff, thing) || ecs.has_part(stuff, thing, .Camera) {
-		g.hot, g.active = .None, .None
+		gizmo.hot, gizmo.active = .None, .None
 		return
 	}
 
-	transform, has_transform := ecs.get_part(stuff, thing, .Transform, Transform)
-	edit, has_edit := ecs.get_part(stuff, thing, .Edit, Edit)
-	if !has_transform || (g.mode == .Scale && !has_edit) do return
+	transform, has_transform := ecs.get_part(stuff, thing, .Transform, game.Transform)
+	edit, has_edit := ecs.get_part(stuff, thing, .Edit, game.Edit)
+	if !has_transform || (gizmo.mode == .Scale && !has_edit) do return
 
-	camera, camera_pos, has_camera := camera_first(stuff)
+	camera, camera_pos, has_camera := game.camera_first(stuff)
 	if !has_camera do return
 
 	width, height: i32
@@ -86,36 +77,36 @@ system_gizmo :: proc(stuff: Stuff) {
 		dpi        = imgui.GetStyle().FontScaleDpi,
 	}
 
-	if g.active != .None && !imgui.IsMouseDown(.Left) do g.active = .None
+	if gizmo.active != .None && !imgui.IsMouseDown(.Left) do gizmo.active = .None
 
-	if g.active == .None {
-		layout, visible := gizmo_layout(view, g^, transform)
+	if gizmo.active == .None {
+		layout, visible := gizmo_layout(view, gizmo^, transform)
 		if !visible do return
 
-		g.hot = .None
+		gizmo.hot = .None
 		if !imgui.GetIO().WantCaptureMouse && !camera.looking {
-			g.hot, _ = gizmo_hit(view, g^, layout, imgui.GetMousePos())
+			gizmo.hot, _ = gizmo_hit(view, gizmo^, layout, imgui.GetMousePos())
 		}
 
 		for ev, i in platform.events {
 			if ev.type != .MOUSE_BUTTON_DOWN || ev.button.button != sdl.BUTTON_LEFT do continue
 
 			mouse := Vec2{ev.button.x, ev.button.y}
-			handle, ring_point := gizmo_hit(view, g^, layout, mouse)
+			handle, ring_point := gizmo_hit(view, gizmo^, layout, mouse)
 			if handle == .None do continue
 
-			gizmo_begin(g, view, layout, handle, mouse, ring_point, transform, edit.primitive)
+			gizmo_begin(gizmo, view, layout, handle, mouse, ring_point, transform, edit.primitive)
 
 			ordered_remove(&platform.events, i)
 			break
 		}
 	} else {
-		gizmo_drag(g, view, stuff, thing, imgui.GetMousePos())
-		transform, _ = ecs.get_part(stuff, thing, .Transform, Transform)
+		gizmo_drag(gizmo, view, stuff, thing, imgui.GetMousePos())
+		transform, _ = ecs.get_part(stuff, thing, .Transform, game.Transform)
 	}
 
-	if layout, visible := gizmo_layout(view, g^, transform); visible {
-		gizmo_draw(view, g^, layout)
+	if layout, visible := gizmo_layout(view, gizmo^, transform); visible {
+		gizmo_draw(view, gizmo^, layout)
 	}
 }
 
@@ -123,7 +114,7 @@ system_gizmo :: proc(stuff: Stuff) {
 
 @(private = "file")
 View :: struct {
-	camera:     Camera,
+	camera:     game.Camera,
 	pos:        Vec3,
 	resolution: Vec2,
 	dpi:        f32,
@@ -140,16 +131,23 @@ Layout :: struct {
 }
 
 @(private = "file")
-gizmo_layout :: proc(view: View, g: Gizmo, transform: Transform) -> (layout: Layout, ok: bool) {
+gizmo_layout :: proc(
+	view: View,
+	gizmo: Gizmo,
+	transform: game.Transform,
+) -> (
+	layout: Layout,
+	ok: bool,
+) {
 	layout.pos = transform.pos
 	layout.center = to_screen(view, transform.pos) or_return
 
-	depth := linalg.dot(transform.pos - view.pos, camera_forward(view.camera))
+	depth := linalg.dot(transform.pos - view.pos, game.camera_forward(view.camera))
 	layout.length =
 		GIZMO_SIZE * view.dpi * 2 * depth / (view.camera.focal_length * view.resolution.y)
 
-	local := g.local || g.mode == .Scale
-	rot := quat_normalize_or_identity(transform.rot)
+	local := gizmo.local || gizmo.mode == .Scale
+	rot := game.quat_normalize_or_identity(transform.rot)
 
 	for i in 0 ..< 3 {
 		axis: Vec3
@@ -169,7 +167,7 @@ gizmo_layout :: proc(view: View, g: Gizmo, transform: Transform) -> (layout: Lay
 @(private = "file")
 gizmo_hit :: proc(
 	view: View,
-	g: Gizmo,
+	gizmo: Gizmo,
 	layout: Layout,
 	mouse: Vec2,
 ) -> (
@@ -179,7 +177,7 @@ gizmo_hit :: proc(
 	grab := GIZMO_GRAB * view.dpi
 	best := grab
 
-	if g.mode == .Rotate {
+	if gizmo.mode == .Rotate {
 		for i in 0 ..< 3 {
 			prev, prev_ok := Vec3{}, false
 
@@ -218,99 +216,107 @@ gizmo_hit :: proc(
 
 @(private = "file")
 gizmo_begin :: proc(
-	g: ^Gizmo,
+	gizmo: ^Gizmo,
 	view: View,
 	layout: Layout,
 	handle: Gizmo_Handle,
 	mouse: Vec2,
 	ring_point: Vec3,
-	transform: Transform,
-	primitive: Primitive,
+	transform: game.Transform,
+	primitive: game.Primitive,
 ) {
-	g.active = handle
-	g.start_transform = transform
-	g.start_primitive = primitive
-	g.start_mouse = mouse
-	if handle != .Center do g.axis = layout.axes[axis_index(handle)]
+	gizmo.active = handle
+	gizmo.start_transform = transform
+	gizmo.start_primitive = primitive
+	gizmo.start_mouse = mouse
+	if handle != .Center do gizmo.axis = layout.axes[axis_index(handle)]
 
 	ro, rd := mouse_ray(view, mouse)
 
-	switch g.mode {
+	switch gizmo.mode {
 	case .Translate:
 		if handle == .Center {
-			g.start_hit, _ = ray_plane(ro, rd, layout.pos, camera_forward(view.camera))
+			gizmo.start_hit, _ = ray_plane(ro, rd, layout.pos, game.camera_forward(view.camera))
 		} else {
-			g.start_hit, _ = closest_on_axis(layout.pos, g.axis, ro, rd)
+			gizmo.start_hit, _ = closest_on_axis(layout.pos, gizmo.axis, ro, rd)
 		}
 
 	case .Scale:
-		if handle != .Center do g.start_hit, _ = closest_on_axis(layout.pos, g.axis, ro, rd)
+		if handle != .Center do gizmo.start_hit, _ = closest_on_axis(layout.pos, gizmo.axis, ro, rd)
 
 	case .Rotate:
 		radial := linalg.normalize(ring_point - layout.pos)
-		ahead := ring_point + linalg.cross(g.axis, radial) * layout.length * 0.1
+		ahead := ring_point + linalg.cross(gizmo.axis, radial) * layout.length * 0.1
 
 		a, _ := to_screen(view, ring_point)
 		b, _ := to_screen(view, ahead)
-		g.tangent = linalg.length(b - a) > 1e-3 ? linalg.normalize(b - a) : {1, 0}
+		gizmo.tangent = linalg.length(b - a) > 1e-3 ? linalg.normalize(b - a) : {1, 0}
 	}
 }
 
 @(private = "file")
-gizmo_drag :: proc(g: ^Gizmo, view: View, stuff: Stuff, thing: Thing, mouse: Vec2) {
-	start := g.start_transform
+gizmo_drag :: proc(gizmo: ^Gizmo, view: View, stuff: Stuff, thing: Thing, mouse: Vec2) {
+	start := gizmo.start_transform
+	transform, _ := ecs.get_part(stuff, thing, .Transform, game.Transform)
 	ro, rd := mouse_ray(view, mouse)
 
-	switch g.mode {
+	switch gizmo.mode {
 	case .Translate:
 		hit: Vec3
 		ok: bool
 
-		if g.active == .Center {
-			hit, ok = ray_plane(ro, rd, start.pos, camera_forward(view.camera))
+		if gizmo.active == .Center {
+			hit, ok = ray_plane(ro, rd, start.pos, game.camera_forward(view.camera))
 		} else {
-			hit, ok = closest_on_axis(start.pos, g.axis, ro, rd)
+			hit, ok = closest_on_axis(start.pos, gizmo.axis, ro, rd)
 		}
 
-		if ok do ecs.write_part(stuff, thing, .Transform, Transform).pos = start.pos + hit - g.start_hit
+		if !ok do return
+		transform.pos = start.pos + hit - gizmo.start_hit
+		part_log_if_changed(stuff, thing, .Transform, transform)
 
 	case .Rotate:
-		angle := linalg.dot(mouse - g.start_mouse, g.tangent) / (GIZMO_SIZE * view.dpi)
-		turn := linalg.quaternion_angle_axis(angle, g.axis)
-		ecs.write_part(stuff, thing, .Transform, Transform).rot = turn * start.rot
+		angle := linalg.dot(mouse - gizmo.start_mouse, gizmo.tangent) / (GIZMO_SIZE * view.dpi)
+		turn := linalg.quaternion_angle_axis(angle, gizmo.axis)
+		transform.rot = turn * start.rot
+		part_log_if_changed(stuff, thing, .Transform, transform)
 
 	case .Scale:
 		factor: f32 = 1
 		axis := -1
 
-		if g.active == .Center {
+		if gizmo.active == .Center {
 			center, ok := to_screen(view, start.pos)
 			if !ok do return
-			factor = linalg.length(mouse - center) / max(linalg.length(g.start_mouse - center), 1)
+			factor =
+				linalg.length(mouse - center) / max(linalg.length(gizmo.start_mouse - center), 1)
 		} else {
-			axis = axis_index(g.active)
-			hit, ok := closest_on_axis(start.pos, g.axis, ro, rd)
-			grabbed := linalg.dot(g.start_hit - start.pos, g.axis)
+			axis = axis_index(gizmo.active)
+			hit, ok := closest_on_axis(start.pos, gizmo.axis, ro, rd)
+			grabbed := linalg.dot(gizmo.start_hit - start.pos, gizmo.axis)
 			if !ok || abs(grabbed) < 1e-4 do return
-			factor = linalg.dot(hit - start.pos, g.axis) / grabbed
+			factor = linalg.dot(hit - start.pos, gizmo.axis) / grabbed
 		}
 
-		edit := ecs.write_part(stuff, thing, .Edit, Edit)
-		edit.primitive = primitive_scaled(g.start_primitive, axis, max(factor, 0.01))
+		edit, _ := ecs.get_part(stuff, thing, .Edit, game.Edit)
+		edit.primitive = game.primitive_scale(gizmo.start_primitive, axis, max(factor, 0.01))
+		part_log_if_changed(stuff, thing, .Edit, edit)
 	}
 }
 
 @(private = "file")
-gizmo_draw :: proc(view: View, g: Gizmo, layout: Layout) {
+gizmo_draw :: proc(view: View, gizmo: Gizmo, layout: Layout) {
 	list := imgui.GetBackgroundDrawList()
 	thickness := GIZMO_THICKNESS * view.dpi
 	handle := GIZMO_HANDLE * view.dpi
 
-	if g.mode == .Rotate {
+	if gizmo.mode == .Rotate {
 		for i in 0 ..< 3 {
-			lit := g.active == axis_handle(i) || (g.active == .None && g.hot == axis_handle(i))
-			front := color(lit ? UI_TEXT : axis_color(i))
-			back := color(axis_color(i), 0.25)
+			lit :=
+				gizmo.active == axis_handle(i) ||
+				(gizmo.active == .None && gizmo.hot == axis_handle(i))
+			front := hex_to_u32(lit ? UI_TEXT : axis_color(i))
+			back := hex_to_u32(axis_color(i), 0.25)
 
 			prev := ring_point_at(layout, i, 0)
 			for k in 1 ..= GIZMO_RING_SEGMENTS {
@@ -332,12 +338,14 @@ gizmo_draw :: proc(view: View, g: Gizmo, layout: Layout) {
 	for i in 0 ..< 3 {
 		if !layout.visible[i] do continue
 
-		lit := g.active == axis_handle(i) || (g.active == .None && g.hot == axis_handle(i))
-		col := color(lit ? UI_TEXT : axis_color(i))
+		lit :=
+			gizmo.active == axis_handle(i) ||
+			(gizmo.active == .None && gizmo.hot == axis_handle(i))
+		col := hex_to_u32(lit ? UI_TEXT : axis_color(i))
 		tip := layout.tips[i]
 		imgui.DrawList_AddLine(list, layout.center, tip, col, thickness)
 
-		if g.mode == .Translate {
+		if gizmo.mode == .Translate {
 			dir := linalg.normalize(tip - layout.center)
 			side := Vec2{-dir.y, dir.x} * handle
 			imgui.DrawList_AddTriangleFilled(
@@ -352,12 +360,12 @@ gizmo_draw :: proc(view: View, g: Gizmo, layout: Layout) {
 		}
 	}
 
-	lit := g.active == .Center || (g.active == .None && g.hot == .Center)
+	lit := gizmo.active == .Center || (gizmo.active == .None && gizmo.hot == .Center)
 	imgui.DrawList_AddRectFilled(
 		list,
 		layout.center - handle,
 		layout.center + handle,
-		color(lit ? UI_TEXT : UI_ACCENT),
+		hex_to_u32(lit ? UI_TEXT : UI_ACCENT),
 	)
 }
 
@@ -376,40 +384,12 @@ is_front :: proc(view: View, layout: Layout, p: Vec3) -> bool {
 
 @(private = "file")
 to_screen :: proc(view: View, p: Vec3) -> (Vec2, bool) {
-	return camera_world_to_screen(view.camera, view.pos, p, view.resolution)
+	return game.camera_world_to_screen(view.camera, view.pos, p, view.resolution)
 }
 
 @(private = "file")
 mouse_ray :: proc(view: View, mouse: Vec2) -> (ro, rd: Vec3) {
-	return camera_screen_ray(view.camera, view.pos, mouse, view.resolution)
-}
-
-@(private = "file")
-closest_on_axis :: proc(origin, axis, ro, rd: Vec3) -> (Vec3, bool) {
-	b := linalg.dot(axis, rd)
-	denom := 1 - b * b
-	if denom < 1e-4 do return {}, false
-
-	w := origin - ro
-	s := (b * linalg.dot(rd, w) - linalg.dot(axis, w)) / denom
-	return origin + axis * s, true
-}
-
-@(private = "file")
-ray_plane :: proc(ro, rd, origin, normal: Vec3) -> (Vec3, bool) {
-	denom := linalg.dot(rd, normal)
-	if abs(denom) < 1e-4 do return {}, false
-
-	t := linalg.dot(origin - ro, normal) / denom
-	if t <= 0 do return {}, false
-	return ro + rd * t, true
-}
-
-@(private = "file")
-segment_distance :: proc(p, a, b: Vec2) -> f32 {
-	ab := b - a
-	t := clamp(linalg.dot(p - a, ab) / max(linalg.dot(ab, ab), 1e-6), 0, 1)
-	return linalg.length(p - (a + ab * t))
+	return game.camera_screen_ray(view.camera, view.pos, mouse, view.resolution)
 }
 
 @(private = "file")
@@ -418,19 +398,12 @@ axis_handle :: proc(i: int) -> Gizmo_Handle {
 }
 
 @(private = "file")
-axis_index :: proc(h: Gizmo_Handle) -> int {
-	return int(h) - int(Gizmo_Handle.X)
+axis_index :: proc(handle: Gizmo_Handle) -> int {
+	return int(handle) - int(Gizmo_Handle.X)
 }
 
 @(private = "file")
 axis_color :: proc(i: int) -> u32 {
 	colors := [3]u32{GIZMO_X, GIZMO_Y, GIZMO_Z}
 	return colors[i]
-}
-
-@(private = "file")
-color :: proc(hex: u32, alpha: f32 = 1) -> u32 {
-	c := rgb(hex)
-	c.w = alpha
-	return imgui.ColorConvertFloat4ToU32(c)
 }

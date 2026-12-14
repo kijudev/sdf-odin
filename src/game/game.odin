@@ -13,29 +13,13 @@ init :: proc(world: ^World, window: ^sdl.Window) {
 
 	ecs.world_register_stash(world, .Platform, Platform)
 	ecs.world_register_stash(world, .Renderer, Renderer)
-	ecs.world_register_stash(world, .Ui, Ui)
 	ecs.world_register_stash(world, .Settings, Settings)
-	ecs.world_register_stash(world, .History, History)
 
 	ecs.write_stash(world, .Platform, Platform).window = window
 	renderer_init(ecs.write_stash(world, .Renderer, Renderer), window)
 
-	ecs.history_init(ecs.write_stash(world, .History, History), HISTORY_MAX_STEPS)
-
 	settings := ecs.write_stash(world, .Settings, Settings)
 	settings^ = SETTINGS_DEFAULT
-
-	ecs.world_schedule_exclusive(world, system_time, "time")
-	ecs.world_schedule_exclusive(world, system_ui_begin, "ui_begin")
-	ecs.world_schedule_exclusive(world, system_shortcuts, "shortcuts")
-	ecs.world_schedule_exclusive(world, system_nudge, "nudge")
-	ecs.world_schedule_exclusive(world, system_camera_look, "camera_look")
-	ecs.world_schedule_exclusive(world, system_gizmo, "gizmo")
-	ecs.world_schedule_exclusive(world, system_camera_pick, "camera_pick")
-	ecs.world_schedule_exclusive(world, system_camera_move, "camera_move")
-	ecs.world_schedule_exclusive(world, system_ui, "ui")
-	ecs.world_schedule_exclusive(world, system_history, "history")
-	ecs.world_schedule_exclusive(world, system_render, "render")
 
 	spawn_asteroid_scene(ecs.stuff_make_unrestricted(world), settings)
 }
@@ -49,7 +33,6 @@ frame :: proc(world: ^World, events: []sdl.Event) {
 }
 
 destroy :: proc(world: ^World) {
-	ecs.history_destroy(ecs.write_stash(world, .History, History))
 	renderer_destroy(ecs.write_stash(world, .Renderer, Renderer))
 	delete(ecs.write_stash(world, .Platform, Platform).events)
 	ecs.world_destroy(world)

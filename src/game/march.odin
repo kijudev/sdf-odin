@@ -39,7 +39,7 @@ March_Gpu :: struct {
 
 #assert(size_of(March_Gpu) == 48)
 
-march_gpu :: proc(m: March) -> March_Gpu {
+march_gpu_make :: proc(m: March) -> March_Gpu {
 	return {
 		max_steps = m.max_steps,
 		max_dist = m.max_dist,

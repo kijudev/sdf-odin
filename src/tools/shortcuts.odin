@@ -1,18 +1,19 @@
-package game
+package tools
 
 import "../../libs/ecs"
+import "../game"
 import "core:math/linalg"
 import sdl "vendor:sdl3"
 
-Clipboard :: struct {
-	transform: Maybe(Transform),
-	edit:      Maybe(Edit),
-	light:     Maybe(Light),
+Scratch :: struct {
+	transform: Maybe(game.Transform),
+	edit:      Maybe(game.Edit),
+	light:     Maybe(game.Light),
 }
 
 system_shortcuts :: proc(stuff: Stuff) {
 	ui := ecs.write_stash(stuff, .Ui, Ui)
-	platform := ecs.get_stash(stuff, .Platform, Platform)
+	platform := ecs.get_stash(stuff, .Platform, game.Platform)
 
 	for ev in platform.events {
 		if ev.type != .KEY_DOWN || ev.key.repeat do continue
@@ -42,21 +43,20 @@ system_shortcuts :: proc(stuff: Stuff) {
 	}
 }
 
-// The camera moves every frame without logging, so it stays out of copying and the history.
 can_edit :: proc(stuff: Stuff, thing: Thing) -> bool {
 	return ecs.is_alive(stuff, thing) && !ecs.has_part(stuff, thing, .Camera)
 }
 
-clipboard_copy :: proc(stuff: Stuff, thing: Thing) -> (clipboard: Clipboard) {
-	if t, ok := ecs.get_part(stuff, thing, .Transform, Transform); ok do clipboard.transform = t
-	if e, ok := ecs.get_part(stuff, thing, .Edit, Edit); ok do clipboard.edit = e
-	if l, ok := ecs.get_part(stuff, thing, .Light, Light); ok do clipboard.light = l
+clipboard_copy :: proc(stuff: Stuff, thing: Thing) -> (clipboard: Scratch) {
+	if t, ok := ecs.get_part(stuff, thing, .Transform, game.Transform); ok do clipboard.transform = t
+	if e, ok := ecs.get_part(stuff, thing, .Edit, game.Edit); ok do clipboard.edit = e
+	if l, ok := ecs.get_part(stuff, thing, .Light, game.Light); ok do clipboard.light = l
 
 	return
 }
 
-clipboard_paste :: proc(stuff: Stuff, clipboard: Clipboard) -> Thing {
-	history := get_history(stuff)
+clipboard_paste :: proc(stuff: Stuff, clipboard: Scratch) -> Thing {
+	history := ecs.write_stash(stuff, .History, History)
 	thing := ecs.spawn(stuff, history)
 
 	if t, ok := clipboard.transform.?; ok do ecs.set_part(stuff, thing, .Transform, t, history)
@@ -66,33 +66,31 @@ clipboard_paste :: proc(stuff: Stuff, clipboard: Clipboard) -> Thing {
 	return thing
 }
 
-// Fraction of the distance to the camera per second, so things cross the screen at the same speed.
-NUDGE_SPEED :: 0.5
-
 system_nudge :: proc(stuff: Stuff) {
 	ui := ecs.get_stash(stuff, .Ui, Ui)
-	if ui.wants_keyboard do return
+	if ecs.get_stash(stuff, .Platform, game.Platform).keyboard_captured do return
 	if sdl.GetModState() & sdl.KMOD_CTRL != {} do return
 	if ecs.has_part(stuff, ui.selected, .Camera) do return
 
-	camera, camera_pos, ok := camera_first(stuff)
+	camera, camera_pos, ok := game.camera_first(stuff)
 	if !ok do return
 
-	transform := ecs.write_part(stuff, ui.selected, .Transform, Transform)
-	if transform == nil do return
+	transform, has_transform := ecs.get_part(stuff, ui.selected, .Transform, game.Transform)
+	if !has_transform do return
 
 	keys := sdl.GetKeyboardState(nil)
 
 	move: Vec3
-	if keys[sdl.Scancode.RIGHT] do move += camera_right(camera)
-	if keys[sdl.Scancode.LEFT] do move -= camera_right(camera)
-	if keys[sdl.Scancode.UP] do move += camera_up(camera)
-	if keys[sdl.Scancode.DOWN] do move -= camera_up(camera)
+	if keys[sdl.Scancode.RIGHT] do move += game.camera_right(camera)
+	if keys[sdl.Scancode.LEFT] do move -= game.camera_right(camera)
+	if keys[sdl.Scancode.UP] do move += game.camera_up(camera)
+	if keys[sdl.Scancode.DOWN] do move -= game.camera_up(camera)
 	if move == {} do return
 
 	speed := NUDGE_SPEED * max(linalg.distance(camera_pos, transform.pos), 1)
 	if keys[sdl.Scancode.LALT] do speed *= camera.fast_mult
 
-	dt := ecs.get_stash(stuff, .Platform, Platform).dt
+	dt := ecs.get_stash(stuff, .Platform, game.Platform).dt
 	transform.pos += linalg.normalize(move) * speed * dt
+	part_log_if_changed(stuff, ui.selected, .Transform, transform)
 }

@@ -33,7 +33,7 @@ Sky_Gpu :: struct {
 
 #assert(size_of(Sky_Gpu) == 48)
 
-sky_gpu :: proc(s: Sky) -> Sky_Gpu {
+sky_gpu_make :: proc(s: Sky) -> Sky_Gpu {
 	return {
 		horizon = s.horizon,
 		fog_distance = s.fog_distance,
