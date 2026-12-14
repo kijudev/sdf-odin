@@ -25,10 +25,11 @@ system_select :: proc(stuff: Stuff) {
 }
 
 // Height displaced boxes reach up to the highest peak, so any other edit in them wins.
+// Paint volumes wrap whole mountains, so they lose even to those.
 @(private = "file")
 pick :: proc(stuff: Stuff, ro, rd: Vec3) -> Thing {
-	primitive_t, height_t := max(f32), max(f32)
-	primitive_thing, height_thing: Thing
+	primitive_t, height_t, paint_t := max(f32), max(f32), max(f32)
+	primitive_thing, height_thing, paint_thing: Thing
 	query := ecs.query_make(stuff, {.Transform, .Edit}, {})
 
 	for candidate in ecs.iter(&query) {
@@ -43,12 +44,16 @@ pick :: proc(stuff: Stuff, ro, rd: Vec3) -> Thing {
 		t, ok := ray_box(local_ro, local_rd, half_extents)
 		if !ok do continue
 
-		if edit.displacement.kind == .Height {
+		if edit.op == .Paint {
+			if t < paint_t do paint_t, paint_thing = t, candidate
+		} else if edit.displacement.kind == .Height {
 			if t < height_t do height_t, height_thing = t, candidate
 		} else {
 			if t < primitive_t do primitive_t, primitive_thing = t, candidate
 		}
 	}
 
-	return primitive_thing != {} ? primitive_thing : height_thing
+	if primitive_thing != {} do return primitive_thing
+	if height_thing != {} do return height_thing
+	return paint_thing
 }

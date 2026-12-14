@@ -30,6 +30,9 @@ Frag_Uniforms :: struct {
 	lights:      [MAX_LIGHTS]Light_Gpu,
 }
 
+// SDL's Vulkan backend binds only the first 4 KiB of a uniform push, anything past it reads as zero.
+#assert(size_of(Frag_Uniforms) <= 4096)
+
 Renderer :: struct {
 	window:   ^sdl.Window,
 	device:   ^sdl.GPUDevice,

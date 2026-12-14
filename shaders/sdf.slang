@@ -58,8 +58,8 @@ float4 fragment_main(Vertex_Output input) : SV_Target
     {
         float3 p = ro + rd * t;
         float pixel = pixel_size(t);
-        Surface s = scene(p, pixel, false);
         float3 n = calc_normal(p, t);
+        Surface s = scene_surface(p, n, pixel);
         float3 albedo = s.color;
 
         // Only the part of the bump gradient along the surface tilts the normal, the part

@@ -1,6 +1,7 @@
 package game
 
 import "../../libs/ecs"
+import "core:math"
 import "core:math/linalg"
 
 Sphere :: struct {
@@ -77,6 +78,25 @@ Edit_Op :: enum u32 {
 	Add,
 	Subtract,
 	Intersect,
+	Paint,
+}
+
+// Angles in degrees from flat. `bump` is how much of the bumps under the paint stay.
+Paint :: struct {
+	slope:         f32,
+	softness:      f32,
+	steep:         bool,
+	breakup:       f32,
+	breakup_scale: f32,
+	bump:          f32,
+}
+
+PAINT_DEFAULT :: Paint {
+	slope         = 35,
+	softness      = 5,
+	breakup       = 0.15,
+	breakup_scale = 1,
+	bump          = 0.3,
 }
 
 Edit :: struct {
@@ -95,6 +115,7 @@ Edit :: struct {
 	seed:               u32,
 	displacement:       Displacement,
 	repeat:             Repeat,
+	paint:              Paint,
 }
 
 EDIT_DEFAULT :: Edit {
@@ -106,6 +127,7 @@ EDIT_DEFAULT :: Edit {
 	normal_noise_scale = 4,
 	displacement = DISPLACEMENT_DEFAULT,
 	repeat = {count = 1},
+	paint = PAINT_DEFAULT,
 }
 
 Primitive_Kind_Gpu :: enum u32 {
@@ -117,39 +139,45 @@ Primitive_Kind_Gpu :: enum u32 {
 }
 
 Edit_Gpu :: struct {
-	pos:                Vec3,
-	kind:               Primitive_Kind_Gpu,
-	params:             Vec4,
-	rot:                Quat,
-	color:              Color,
-	op:                 Edit_Op,
-	bound_half:         Vec3,
-	k:                  f32,
-	color_blend:        f32,
-	color_noise:        f32,
-	color_noise_scale:  f32,
-	color_hue:          f32,
-	normal_noise:       f32,
-	normal_noise_scale: f32,
-	noise_space:        Noise_Space,
-	seed:               u32,
-	disp_kind:          Displacement_Kind,
-	disp_amount:        f32,
-	disp_scale:         f32,
-	disp_gain:          f32,
-	disp_octaves:       i32,
-	disp_falloff:       f32,
-	disp_step:          f32,
-	rep_jitter:         f32,
-	rep_count:          [3]i32,
-	rep_density:        f32,
-	rep_spacing:        Vec3,
-	rep_offset:         f32,
-	rep_clump:          f32,
-	_pad:               [3]f32,
+	pos:                 Vec3,
+	kind:                Primitive_Kind_Gpu,
+	params:              Vec4,
+	rot:                 Quat,
+	color:               Color,
+	op:                  Edit_Op,
+	bound_half:          Vec3,
+	k:                   f32,
+	color_blend:         f32,
+	color_noise:         f32,
+	color_noise_scale:   f32,
+	color_hue:           f32,
+	normal_noise:        f32,
+	normal_noise_scale:  f32,
+	noise_space:         Noise_Space,
+	seed:                u32,
+	disp_kind:           Displacement_Kind,
+	disp_amount:         f32,
+	disp_scale:          f32,
+	disp_gain:           f32,
+	disp_octaves:        i32,
+	disp_falloff:        f32,
+	disp_step:           f32,
+	rep_jitter:          f32,
+	rep_count:           [3]i32,
+	rep_density:         f32,
+	rep_spacing:         Vec3,
+	rep_offset:          f32,
+	rep_clump:           f32,
+	paint_lo:            f32,
+	paint_hi:            f32,
+	paint_breakup:       f32,
+	paint_breakup_scale: f32,
+	paint_bump:          f32,
+	paint_steep:         b32,
+	_pad:                f32,
 }
 
-#assert(size_of(Edit_Gpu) == 192)
+#assert(size_of(Edit_Gpu) == 208)
 
 edit_gpu_make :: proc(transform: Transform, edit: Edit) -> Edit_Gpu {
 	d := edit.displacement
@@ -183,6 +211,11 @@ edit_gpu_make :: proc(transform: Transform, edit: Edit) -> Edit_Gpu {
 	}
 
 	gpu.rep_count, gpu.rep_spacing = repeat_grid(edit)
+	gpu.paint_lo, gpu.paint_hi = paint_slope_range(edit.paint)
+	gpu.paint_breakup = max(edit.paint.breakup, 0)
+	gpu.paint_breakup_scale = max(edit.paint.breakup_scale, 0)
+	gpu.paint_bump = clamp(edit.paint.bump, 0, 1)
+	gpu.paint_steep = b32(edit.paint.steep)
 
 	switch s in edit.primitive {
 	case Sphere:
@@ -203,6 +236,15 @@ edit_gpu_make :: proc(transform: Transform, edit: Edit) -> Edit_Gpu {
 	}
 
 	return gpu
+}
+
+// The normal's y is the cosine of the angle from flat, so the fade runs from the steeper
+// angle's cosine to the flatter one's.
+paint_slope_range :: proc(paint: Paint) -> (lo, hi: f32) {
+	softness := max(paint.softness, 0)
+	lo = math.cos(math.to_radians(clamp(paint.slope + softness, 0, 180)))
+	hi = math.cos(math.to_radians(clamp(paint.slope - softness, 0, 180)))
+	return lo, max(hi, lo + 1e-4)
 }
 
 primitive_bounds :: proc(primitive: Primitive) -> Vec3 {

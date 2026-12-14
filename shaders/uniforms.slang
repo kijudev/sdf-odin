@@ -15,6 +15,7 @@ static const uint KIND_CYLINDER = 4;
 static const uint OP_ADD = 0;
 static const uint OP_SUBTRACT = 1;
 static const uint OP_INTERSECT = 2;
+static const uint OP_PAINT = 3;
 
 static const uint DISP_NONE = 0;
 static const uint DISP_HEIGHT = 1;
@@ -34,6 +35,7 @@ static const uint SEED_COLOR = 0; // and +1 for the hue
 static const uint SEED_BUMP = 2;
 static const uint SEED_DISP = 3;
 static const uint SEED_REPEAT = 4; // and up to +4, one per random thing about a copy
+static const uint SEED_PAINT = 9;
 
 /*
     Params meaning per kind:
@@ -45,6 +47,10 @@ static const uint SEED_REPEAT = 4; // and up to +4, one per random thing about a
 
     `bound_half` is a box around the origin, in local space, that holds
     one copy of the edit with its displacement.
+
+    The paint fields only matter for paint edits. `paint_lo` and
+    `paint_hi` are the normal's y where the slope fades from not
+    painted to painted, see `paint_weight`.
 */
 struct Edit_Gpu
 {
@@ -77,9 +83,13 @@ struct Edit_Gpu
     float3 rep_spacing;
     float rep_offset;
     float rep_clump;
+    float paint_lo;
+    float paint_hi;
+    float paint_breakup;
+    float paint_breakup_scale;
+    float paint_bump;
+    uint paint_steep;
     float _pad0;
-    float _pad1;
-    float _pad2;
 };
 
 static const uint LIGHT_DIRECTIONAL = 0;

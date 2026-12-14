@@ -523,6 +523,11 @@ inspect_edit :: proc(e: ^game.Edit) {
 	}
 	imgui.DragScalar("seed", .U32, &e.seed, 0.2)
 
+	if e.op == .Paint {
+		imgui.SeparatorText("Paint")
+		inspect_paint(&e.paint)
+	}
+
 	imgui.SeparatorText("Displacement")
 	inspect_displacement(&e.displacement)
 
@@ -543,6 +548,16 @@ inspect_repeat :: proc(e: ^game.Edit) {
 	slider_f32("thin", &r.thin, 0, 1)
 	slider_f32("offset", &r.offset, 0, 1)
 	drag_f32("clump", &r.clump, 0)
+}
+
+@(private = "file")
+inspect_paint :: proc(p: ^game.Paint) {
+	slider_f32("slope", &p.slope, 0, 90)
+	slider_f32("softness", &p.softness, 0, 45)
+	imgui.Checkbox("steep", &p.steep)
+	slider_f32("breakup", &p.breakup, 0, 1)
+	drag_f32("breakup_scale", &p.breakup_scale, 0)
+	slider_f32("bump", &p.bump, 0, 1)
 }
 
 @(private = "file")
