@@ -2,12 +2,13 @@ package tools
 
 import "../../libs/ecs"
 import "../game"
+import "../schema"
 import sdl "vendor:sdl3"
 
-Kind :: game.Kind
-World :: game.World
-Stuff :: game.Stuff
-Thing :: game.Thing
+Kind :: schema.Kind
+World :: schema.World
+Stuff :: schema.Stuff
+Thing :: schema.Thing
 Vec2 :: game.Vec2
 Vec3 :: game.Vec3
 Quat :: game.Quat

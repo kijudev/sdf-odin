@@ -5,6 +5,7 @@ import imgui "../../libs/imgui"
 import imgui_sdl "../../libs/imgui/imgui_impl_sdl3"
 import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
 import "../game"
+import "../schema"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
@@ -347,7 +348,7 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	ui_inspect_part(stuff, thing, .Light, game.Light, inspect_light)
 
 	editable := can_edit(stuff, thing)
-	missing := game.PART_KINDS - ecs.get_part_kinds(stuff, thing)
+	missing := schema.PART_KINDS - ecs.get_part_kinds(stuff, thing)
 
 	imgui.BeginDisabled(missing == {} || !editable)
 	if imgui.BeginCombo("##add_part", "Add part", {.NoArrowButton}) {

@@ -2,6 +2,7 @@ package main
 
 import "core:log"
 import "game"
+import "schema"
 import "tools"
 import sdl "vendor:sdl3"
 
@@ -11,7 +12,7 @@ main :: proc() {
 	window := sdl_init()
 	defer sdl_destroy(window)
 
-	world: game.World
+	world: schema.World
 	game.init(&world, window)
 	defer game.destroy(&world)
 

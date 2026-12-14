@@ -2,9 +2,10 @@ package main
 
 import "../libs/ecs"
 import "game"
+import "schema"
 import "tools"
 
-schedule :: proc(world: ^game.World) {
+schedule :: proc(world: ^schema.World) {
 	ecs.world_schedule_exclusive(world, game.system_time, "time")
 	ecs.world_schedule_exclusive(world, tools.system_ui_begin, "ui_begin")
 	ecs.world_schedule_exclusive(world, tools.system_shortcuts, "shortcuts")
