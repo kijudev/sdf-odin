@@ -18,26 +18,32 @@ system_shortcuts :: proc(stuff: Stuff) {
 		if ev.type != .KEY_DOWN || ev.key.repeat do continue
 
 		if ev.key.scancode == .DELETE || ev.key.scancode == .BACKSPACE {
-			ecs.kill(stuff, ui.selected)
+			if can_edit(stuff, ui.selected) do thing_destroy(stuff, ui.selected)
 			continue
 		}
 
 		if ev.key.mod & sdl.KMOD_CTRL == {} do continue
 
 		#partial switch ev.key.scancode {
+		case .Z:
+			if ev.key.mod & sdl.KMOD_SHIFT != {} do history_redo(stuff)
+			else do history_undo(stuff)
+		case .Y:
+			history_redo(stuff)
 		case .N:
 			ui.selected = thing_spawn(stuff)
 		case .C:
-			if can_copy(stuff, ui.selected) do ui.clipboard = clipboard_copy(stuff, ui.selected)
+			if can_edit(stuff, ui.selected) do ui.clipboard = clipboard_copy(stuff, ui.selected)
 		case .V:
 			if clipboard, ok := ui.clipboard.?; ok do ui.selected = thing_paste(stuff, clipboard)
 		case .D:
-			if can_copy(stuff, ui.selected) do ui.selected = thing_duplicate(stuff, ui.selected)
+			if can_edit(stuff, ui.selected) do ui.selected = thing_duplicate(stuff, ui.selected)
 		}
 	}
 }
 
-can_copy :: proc(stuff: Stuff, thing: Thing) -> bool {
+// The camera moves every frame without logging, so it stays out of copying and the history.
+can_edit :: proc(stuff: Stuff, thing: Thing) -> bool {
 	return ecs.is_alive(stuff, thing) && !ecs.has_part(stuff, thing, .Camera)
 }
 
@@ -50,30 +56,14 @@ clipboard_copy :: proc(stuff: Stuff, thing: Thing) -> (clipboard: Clipboard) {
 }
 
 clipboard_paste :: proc(stuff: Stuff, clipboard: Clipboard) -> Thing {
-	thing := ecs.spawn(stuff)
+	history := get_history(stuff)
+	thing := ecs.spawn(stuff, history)
 
-	if t, ok := clipboard.transform.?; ok do ecs.set_part(stuff, thing, .Transform, t)
-	if e, ok := clipboard.edit.?; ok do ecs.set_part(stuff, thing, .Edit, e)
-	if l, ok := clipboard.light.?; ok do ecs.set_part(stuff, thing, .Light, l)
+	if t, ok := clipboard.transform.?; ok do ecs.set_part(stuff, thing, .Transform, t, history)
+	if e, ok := clipboard.edit.?; ok do ecs.set_part(stuff, thing, .Edit, e, history)
+	if l, ok := clipboard.light.?; ok do ecs.set_part(stuff, thing, .Light, l, history)
 
 	return thing
-}
-
-thing_spawn :: proc(stuff: Stuff) -> Thing {
-	thing := ecs.spawn(stuff)
-	ecs.set_part(stuff, thing, .Transform, Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY})
-	return thing
-}
-
-thing_duplicate :: proc(stuff: Stuff, thing: Thing) -> Thing {
-	return clipboard_paste(stuff, clipboard_copy(stuff, thing))
-}
-
-thing_paste :: proc(stuff: Stuff, clipboard: Clipboard) -> Thing {
-	clipboard := clipboard
-	if t, ok := &clipboard.transform.?; ok do t.pos = spawn_pos(stuff)
-
-	return clipboard_paste(stuff, clipboard)
 }
 
 // Fraction of the distance to the camera per second, so things cross the screen at the same speed.

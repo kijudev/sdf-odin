@@ -17,6 +17,8 @@ Ui :: struct {
 	selected:       Thing,
 	gizmo:          Gizmo,
 	clipboard:      Maybe(Clipboard),
+	snapshot:       Clipboard,
+	snapshot_thing: Thing,
 }
 
 ui_init :: proc(device: ^sdl.GPUDevice, window: ^sdl.Window) {
@@ -225,6 +227,9 @@ system_ui :: proc(stuff: Stuff) {
 		ui_inspect_section("Sky", &settings.sky, SKY_DEFAULT, inspect_sky)
 		ui_inspect_section("March", &settings.march, MARCH_DEFAULT, inspect_march)
 
+		imgui.SeparatorText("History")
+		ui_history(stuff)
+
 		imgui.SeparatorText("Things")
 		if imgui.Button("New thing") do ui.selected = thing_spawn(stuff)
 
@@ -233,7 +238,11 @@ system_ui :: proc(stuff: Stuff) {
 			label := fmt.ctprintf("%s###%d:%d", thing_label(stuff, thing), thing.idx, thing.gen)
 			if !imgui.TreeNodeEx(label, {.SpanAvailWidth, .FramePadding}) do continue
 
+			imgui.BeginGroup()
 			ui_inspect_parts(ui, stuff, thing)
+			imgui.EndGroup()
+			if imgui.IsItemActive() do ui.selected = thing
+
 			imgui.TreePop()
 		}
 	}
@@ -252,6 +261,37 @@ system_ui :: proc(stuff: Stuff) {
 	}
 
 	if ui.show_demo do imgui.ShowDemoWindow(&ui.show_demo)
+}
+
+@(private = "file")
+ui_history :: proc(stuff: Stuff) {
+	history := get_history(stuff)
+	applied := ecs.history_count_undo(history)
+	total := applied + ecs.history_count_redo(history)
+
+	imgui.BeginDisabled(applied == 0)
+	if imgui.Button("Undo") do history_undo(stuff)
+	imgui.EndDisabled()
+
+	imgui.SameLine()
+	imgui.BeginDisabled(applied == total)
+	if imgui.Button("Redo") do history_redo(stuff)
+	imgui.EndDisabled()
+
+	if imgui.BeginChild("history", {0, 160}, {.Borders}) {
+		if imgui.Selectable("Initial", applied == 0) do history_jump(stuff, 0)
+
+		for i in 0 ..< total {
+			undone := i >= applied
+			if undone do imgui.PushStyleColorImVec4(.Text, imgui.GetStyleColorVec4(.TextDisabled)^)
+
+			label := fmt.ctprintf("%s##%d", ecs.history_label(history, i), i)
+			if imgui.Selectable(label, applied == i + 1) do history_jump(stuff, i + 1)
+
+			if undone do imgui.PopStyleColor()
+		}
+	}
+	imgui.EndChild()
 }
 
 @(private = "file")
@@ -285,6 +325,8 @@ ui_controls :: proc(gizmo: Gizmo) {
 		{"Ctrl+C/V", "Copy, paste"},
 		{"Ctrl+D", "Duplicate"},
 		{"Ctrl+N", "New thing"},
+		{"Ctrl+Z", "Undo"},
+		{"Ctrl+Y", "Redo"},
 		{"Delete/Backspace", "Destroy selected"},
 	}
 
@@ -320,24 +362,25 @@ ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
 	ui_inspect_part(stuff, thing, .Edit, Edit, inspect_edit)
 	ui_inspect_part(stuff, thing, .Light, Light, inspect_light)
 
+	editable := can_edit(stuff, thing)
 	missing := PART_KINDS - ecs.get_part_kinds(stuff, thing)
 
-	imgui.BeginDisabled(missing == {})
+	imgui.BeginDisabled(missing == {} || !editable)
 	if imgui.BeginCombo("##add_part", "Add part", {.NoArrowButton}) {
 		for kind in missing {
-			if imgui.Selectable(fmt.ctprintf("%v", kind)) do part_add_default(stuff, thing, kind)
+			if imgui.Selectable(fmt.ctprintf("%v", kind)) do part_add(stuff, thing, kind)
 		}
 
 		imgui.EndCombo()
 	}
 	imgui.EndDisabled()
 
-	imgui.BeginDisabled(ecs.has_part(stuff, thing, .Camera))
+	imgui.BeginDisabled(!editable)
 	if imgui.Button("Duplicate") do ui.selected = thing_duplicate(stuff, thing)
-	imgui.EndDisabled()
-
 	imgui.SameLine()
-	if imgui.Button("Destroy") do ecs.kill(stuff, thing)
+
+	if imgui.Button("Destroy") do thing_destroy(stuff, thing)
+	imgui.EndDisabled()
 }
 
 spawn_pos :: proc(stuff: Stuff) -> Vec3 {
@@ -345,25 +388,6 @@ spawn_pos :: proc(stuff: Stuff) -> Vec3 {
 	if !ok do return {}
 
 	return pos + camera_forward(camera) * 3
-}
-
-@(private = "file")
-part_add_default :: proc(stuff: Stuff, thing: Thing, kind: Kind) {
-	#partial switch kind {
-	case .Transform:
-		ecs.set_part(
-			stuff,
-			thing,
-			.Transform,
-			Transform{pos = spawn_pos(stuff), rot = QUAT_IDENTITY},
-		)
-	case .Camera:
-		ecs.set_part(stuff, thing, .Camera, CAMERA_DEFAULT)
-	case .Edit:
-		ecs.set_part(stuff, thing, .Edit, EDIT_DEFAULT)
-	case .Light:
-		ecs.set_part(stuff, thing, .Light, LIGHT_DEFAULT)
-	}
 }
 
 @(private = "file")
@@ -398,7 +422,9 @@ ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, insp
 	)
 
 	imgui.SameLine(x - imgui.CalcTextSize("Remove").x - 2 * imgui.GetStyle().FramePadding.x)
+	imgui.BeginDisabled(!can_edit(stuff, thing))
 	remove := imgui.Button("Remove")
+	imgui.EndDisabled()
 
 	if open {
 		inspect(part)
@@ -406,7 +432,7 @@ ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, insp
 	}
 
 	// Removing moves another part into this one's slot, so it goes after the last use of `part`.
-	if remove do ecs.remove_part(stuff, thing, kind)
+	if remove do part_remove(stuff, thing, kind)
 }
 
 // >----------------------------------------------------------------- Inspectors
@@ -450,7 +476,7 @@ primitive_index :: proc(primitive: Primitive) -> int {
 
 @(private = "file")
 inspect_edit :: proc(e: ^Edit) {
-	defaults := [len(PRIMITIVE_NAMES)]Primitive {
+	defaults := [?]Primitive {
 		Sphere{0.5},
 		Box{{0.5, 0.5, 0.5}},
 		Torus{0.5, 0.15},
@@ -482,6 +508,7 @@ inspect_edit :: proc(e: ^Edit) {
 		drag("half_height", &s.half_height, 0)
 		drag("radius", &s.radius, 0)
 	}
+
 	imgui.Unindent()
 
 	if imgui.BeginCombo("op", fmt.ctprintf("%v", e.op)) {
