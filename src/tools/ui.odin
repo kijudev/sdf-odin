@@ -7,17 +7,18 @@ import imgui_gpu "../../libs/imgui/imgui_impl_sdlgpu3"
 import "../game"
 import "../schema"
 import "core:fmt"
-import "core:math"
-import "core:math/linalg"
+import "core:reflect"
 import sdl "vendor:sdl3"
 
 // >------------------------------------------------------------------- Ui Stash
 
 Ui :: struct {
-	show_demo: bool,
-	selected:  Thing,
-	gizmo:     Gizmo,
-	clipboard: Maybe(Scratch),
+	show_demo:       bool,
+	show_wireframes: bool,
+	wireframe_color: [4]f32,
+	selected:        Thing,
+	gizmo:           Gizmo,
+	clipboard:       Maybe(Scratch),
 }
 
 ui_init :: proc(device: ^sdl.GPUDevice, window: ^sdl.Window) {
@@ -199,6 +200,9 @@ system_ui :: proc(stuff: Stuff) {
 		io := imgui.GetIO()
 		imgui.Text("%.1f fps (%.2f ms)", f64(io.Framerate), f64(1000 / io.Framerate))
 		imgui.Checkbox("Demo window", &ui.show_demo)
+		imgui.Checkbox("Wireframes", &ui.show_wireframes)
+		imgui.SameLine()
+		imgui.ColorEdit4("##wireframe_color", &ui.wireframe_color, {.NoInputs, .AlphaBar, .AlphaPreviewHalf})
 
 		if imgui.TreeNodeEx("Controls", {.SpanAvailWidth, .FramePadding}) {
 			ui_controls(ui.gizmo)
@@ -207,8 +211,8 @@ system_ui :: proc(stuff: Stuff) {
 
 		imgui.SeparatorText("Settings")
 		settings := ecs.get_stash(stuff, .Settings, game.Settings)
-		ui_inspect_section("Sky", &settings.sky, game.SKY_DEFAULT, inspect_sky)
-		ui_inspect_section("March", &settings.march, game.MARCH_DEFAULT, inspect_march)
+		ui_inspect_section("Sky", &settings.sky, game.SKY_DEFAULT)
+		ui_inspect_section("March", &settings.march, game.MARCH_DEFAULT)
 		stash_log_if_changed(stuff, .Settings, settings)
 
 		imgui.SeparatorText("History")
@@ -342,10 +346,10 @@ thing_label :: proc(stuff: Stuff, thing: Thing) -> cstring {
 
 @(private = "file")
 ui_inspect_parts :: proc(ui: ^Ui, stuff: Stuff, thing: Thing) {
-	ui_inspect_part(stuff, thing, .Transform, game.Transform, inspect_transform)
-	ui_inspect_part(stuff, thing, .Camera, game.Camera, inspect_camera)
+	ui_inspect_part(stuff, thing, .Transform, game.Transform)
+	ui_inspect_part(stuff, thing, .Camera, game.Camera)
 	ui_inspect_part(stuff, thing, .Edit, game.Edit, inspect_edit)
-	ui_inspect_part(stuff, thing, .Light, game.Light, inspect_light)
+	ui_inspect_part(stuff, thing, .Light, game.Light)
 
 	editable := can_edit(stuff, thing)
 	missing := schema.PART_KINDS - ecs.get_part_kinds(stuff, thing)
@@ -376,7 +380,7 @@ spawn_pos :: proc(stuff: Stuff) -> Vec3 {
 }
 
 @(private = "file")
-ui_inspect_section :: proc(label: cstring, value: ^$T, default: T, inspect: proc(_: ^T)) {
+ui_inspect_section :: proc(label: cstring, value: ^$T, default: T) {
 	imgui.PushID(label)
 	defer imgui.PopID()
 
@@ -387,13 +391,13 @@ ui_inspect_section :: proc(label: cstring, value: ^$T, default: T, inspect: proc
 	if imgui.Button("Reset") do value^ = default
 
 	if open {
-		inspect(value)
+		inspect_any(value^)
 		imgui.TreePop()
 	}
 }
 
 @(private = "file")
-ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, inspect: proc(_: ^T)) {
+ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, inspect: proc(_: ^T) = nil) {
 	part, ok := ecs.get_part(stuff, thing, kind, T)
 	if !ok do return
 
@@ -413,7 +417,8 @@ ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, insp
 	imgui.EndDisabled()
 
 	if open {
-		inspect(&part)
+		if inspect != nil do inspect(&part)
+		else do inspect_any(part)
 		imgui.TreePop()
 	}
 
@@ -424,22 +429,6 @@ ui_inspect_part :: proc(stuff: Stuff, thing: Thing, kind: Kind, $T: typeid, insp
 }
 
 // >----------------------------------------------------------------- Inspectors
-
-@(private = "file")
-inspect_transform :: proc(t: ^game.Transform) {
-	drag_vec3("pos", &t.pos)
-	quat("rot", &t.rot)
-}
-
-@(private = "file")
-inspect_camera :: proc(c: ^game.Camera) {
-	drag_f32("yaw", &c.yaw)
-	slider_f32("pitch", &c.pitch, -1.55, 1.55)
-	slider_f32("focal_length", &c.focal_length, 0.1, 5)
-	drag_f32("move_speed", &c.move_speed, 0)
-	drag_f32("fast_mult", &c.fast_mult, 1)
-	slider_f32("sensitivity", &c.sensitivity, 0, 0.02, "%.4f")
-}
 
 @(private = "file")
 PRIMITIVE_NAMES := [?]cstring{"Sphere", "Box", "Torus", "Capsule", "Cylinder"}
@@ -480,182 +469,20 @@ inspect_edit :: proc(e: ^game.Edit) {
 		imgui.EndCombo()
 	}
 
+	// A union keeps its variant at its start.
 	imgui.Indent()
-	switch &s in e.primitive {
-	case game.Sphere:
-		drag_f32("radius", &s.radius, 0)
-	case game.Box:
-		drag_vec3("half_extents", &s.half_extents, 0)
-	case game.Torus:
-		drag_f32("major_radius", &s.major_radius, 0)
-		drag_f32("minor_radius", &s.minor_radius, 0)
-	case game.Capsule:
-		drag_f32("half_height", &s.half_height, 0)
-		drag_f32("radius", &s.radius, 0)
-	case game.Cylinder:
-		drag_f32("half_height", &s.half_height, 0)
-		drag_f32("radius", &s.radius, 0)
-	}
-
+	inspect_any(any{&e.primitive, reflect.union_variant_typeid(e.primitive)})
 	imgui.Unindent()
 
-	if imgui.BeginCombo("op", fmt.ctprintf("%v", e.op)) {
-		for op in game.Edit_Op {
-			if imgui.Selectable(fmt.ctprintf("%v", op), op == e.op) do e.op = op
-		}
-		imgui.EndCombo()
-	}
-
-	slider_f32("k", &e.k, 0, 1)
-	imgui.DragInt("order", &e.order, 0.1)
-	color("color", &e.color)
-	slider_f32("color_blend", &e.color_blend, 0, 1)
-	slider_f32("color_noise", &e.color_noise, 0, 1)
-	drag_f32("color_noise_scale", &e.color_noise_scale, 0)
-	slider_f32("color_hue", &e.color_hue, 0, 1)
-	drag_f32("normal_noise", &e.normal_noise, 0)
-	drag_f32("normal_noise_scale", &e.normal_noise_scale, 0)
-	if imgui.BeginCombo("noise_space", fmt.ctprintf("%v", e.noise_space)) {
-		for space in game.Noise_Space {
-			if imgui.Selectable(fmt.ctprintf("%v", space), space == e.noise_space) do e.noise_space = space
-		}
-		imgui.EndCombo()
-	}
-	imgui.DragScalar("seed", .U32, &e.seed, 0.2)
-
-	if e.op == .Paint {
-		imgui.SeparatorText("Paint")
-		inspect_paint(&e.paint)
-	}
-
-	imgui.SeparatorText("Displacement")
-	inspect_displacement(&e.displacement)
-
-	imgui.SeparatorText("Repeat")
-	inspect_repeat(e)
-}
-
-@(private = "file")
-inspect_repeat :: proc(e: ^game.Edit) {
-	r := &e.repeat
-	imgui.DragInt3("count", &r.count, 0.05, 1, 64, "%d", {.ClampOnInput})
-	drag_vec3("spacing", &r.spacing, 0)
+	inspect_any(e^)
 
 	_, spacing := game.repeat_grid(e^)
-	if spacing != r.spacing do imgui.TextDisabled("used: %.3f %.3f %.3f", f64(spacing.x), f64(spacing.y), f64(spacing.z))
+	if spacing != e.repeat.spacing do imgui.TextDisabled("used: %.3f %.3f %.3f", f64(spacing.x), f64(spacing.y), f64(spacing.z))
 
-	slider_f32("jitter", &r.jitter, 0, 0.9)
-	slider_f32("thin", &r.thin, 0, 1)
-	slider_f32("offset", &r.offset, 0, 1)
-	drag_f32("clump", &r.clump, 0)
-}
-
-@(private = "file")
-inspect_paint :: proc(p: ^game.Paint) {
-	slider_f32("slope", &p.slope, 0, 90)
-	slider_f32("softness", &p.softness, 0, 45)
-	imgui.Checkbox("steep", &p.steep)
-	slider_f32("breakup", &p.breakup, 0, 1)
-	drag_f32("breakup_scale", &p.breakup_scale, 0)
-	slider_f32("bump", &p.bump, 0, 1)
-}
-
-@(private = "file")
-inspect_displacement :: proc(d: ^game.Displacement) {
-	if imgui.BeginCombo("kind", fmt.ctprintf("%v", d.kind)) {
-		for kind in game.Displacement_Kind {
-			if imgui.Selectable(fmt.ctprintf("%v", kind), kind == d.kind) do d.kind = kind
-		}
-		imgui.EndCombo()
+	if e.op == .Paint {
+		imgui.SeparatorText("paint")
+		imgui.PushID("paint")
+		inspect_any(e.paint)
+		imgui.PopID()
 	}
-
-	if d.kind == .None do return
-
-	drag_f32("amount", &d.amount, 0)
-	drag_f32("scale", &d.scale, 0.001)
-	slider_f32("gain", &d.gain, 0, 1)
-	imgui.SliderInt("octaves", &d.octaves, 1, 16)
-	if d.kind == .Height do drag_f32("falloff", &d.falloff, 0)
-	slider_f32("step", &d.step, 0.05, 1)
-}
-
-@(private = "file")
-inspect_light :: proc(l: ^game.Light) {
-	if imgui.BeginCombo("kind", fmt.ctprintf("%v", l.kind)) {
-		for kind in game.Light_Kind {
-			if imgui.Selectable(fmt.ctprintf("%v", kind), kind == l.kind) do l.kind = kind
-		}
-
-		imgui.EndCombo()
-	}
-
-	if l.kind == .Directional do drag_vec3("dir", &l.dir)
-	color("color", &l.color)
-	slider_f32("intensity", &l.intensity, 0, 10)
-}
-
-@(private = "file")
-inspect_sky :: proc(s: ^game.Sky) {
-	color("horizon", &s.horizon)
-	color("zenith", &s.zenith)
-	slider_f32("fog_distance", &s.fog_distance, 1, 500)
-	slider_f32("ambient", &s.ambient, 0, 2)
-	slider_f32("sun_sharpness", &s.sun_sharpness, 10, 5000)
-	slider_f32("glow_strength", &s.glow_strength, 0, 1)
-	slider_f32("glow_sharpness", &s.glow_sharpness, 1, 64)
-}
-
-@(private = "file")
-inspect_march :: proc(m: ^game.March) {
-	slider_i32("max_iters", &m.max_steps, 1, 1024)
-	slider_f32("max_dist", &m.max_dist, 1, 500)
-	slider_f32("surf_eps", &m.surf_eps, 0.0001, 0.01, "%.4f")
-	slider_i32("shadow_res", &m.shadow_steps, 1, 4096)
-	slider_f32("shadow_k", &m.shadow_k, 1, 64)
-	slider_f32("shadow_lod", &m.shadow_lod, 1, 16)
-	slider_f32("normal_eps", &m.normal_eps, 0.0001, 0.01, "%.4f")
-	slider_f32("lod_pixels", &m.lod_pixels, 0.25, 8)
-	slider_i32("normal_scale", &m.normal_octaves, 0, 16)
-}
-
-// >------------------------------------------------------------------ Internals
-
-@(private = "file")
-slider_f32 :: proc(label: cstring, v: ^f32, lo, hi: f32, format: cstring = "%.3f") {
-	imgui.SliderFloat(label, v, lo, hi, format, {.ClampOnInput})
-}
-
-@(private = "file")
-slider_i32 :: proc(label: cstring, v: ^i32, lo, hi: i32, format: cstring = "%d") {
-	imgui.SliderInt(label, v, lo, hi, format, {.ClampOnInput})
-}
-
-@(private = "file")
-drag_f32 :: proc(label: cstring, v: ^f32, lo := min(f32), hi := max(f32)) {
-	imgui.DragFloat(label, v, DRAG_SPEED, lo, hi, "%.3f", {.ClampOnInput})
-}
-
-@(private = "file")
-drag_vec3 :: proc(label: cstring, v: ^Vec3, lo := min(f32), hi := max(f32)) {
-	imgui.DragFloat3(label, v, DRAG_SPEED, lo, hi, "%.3f", {.ClampOnInput})
-}
-
-@(private = "file")
-color :: proc(label: cstring, c: ^game.Color) {
-	imgui.ColorEdit3(label, (^[3]f32)(c), {.Float})
-}
-
-@(private = "file")
-quat :: proc(label: cstring, q: ^Quat) {
-	x, y, z := linalg.euler_angles_xyz_from_quaternion(q^)
-	degrees := [3]f32{math.to_degrees(x), math.to_degrees(y), math.to_degrees(z)}
-
-	if !imgui.DragFloat3(label, &degrees, 0.5, 0, 0, "%.1f°") do return
-
-	q^ = linalg.quaternion_from_euler_angles(
-		math.to_radians(degrees.x),
-		math.to_radians(degrees.y),
-		math.to_radians(degrees.z),
-		.XYZ,
-	)
 }

@@ -18,6 +18,10 @@ init :: proc(world: ^World) {
 	ecs.world_register_stash(world, .Ui, Ui)
 	ecs.world_register_stash(world, .History, History)
 
+	ui := ecs.write_stash(world, .Ui, Ui)
+	ui.wireframe_color = hex_to_rgb(UI_GREY)
+	ui.wireframe_color.a = WIRE_ALPHA
+
 	ecs.history_init(ecs.write_stash(world, .History, History), HISTORY_MAX_STEPS)
 
 	renderer := ecs.get_stash(world, .Renderer, game.Renderer)

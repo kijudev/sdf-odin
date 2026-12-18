@@ -11,7 +11,7 @@ Light :: struct {
 	kind:      Light_Kind,
 	dir:       Vec3,
 	color:     Color,
-	intensity: f32,
+	intensity: f32 `ui:"0,10"`,
 }
 
 LIGHT_DEFAULT :: Light {

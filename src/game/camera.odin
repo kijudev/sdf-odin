@@ -9,12 +9,12 @@ import sdl "vendor:sdl3"
 
 Camera :: struct {
 	yaw:          f32,
-	pitch:        f32,
-	focal_length: f32,
-	move_speed:   f32,
-	fast_mult:    f32,
-	sensitivity:  f32,
-	looking:      bool,
+	pitch:        f32 `ui:"-1.55,1.55"`,
+	focal_length: f32 `ui:"0.1,5"`,
+	move_speed:   f32 `ui:"0"`,
+	fast_mult:    f32 `ui:"1"`,
+	sensitivity:  f32 `ui:"0,0.02,%.4f"`,
+	looking:      bool `ui:"-"`,
 }
 
 Camera_Gpu :: struct {

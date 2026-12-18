@@ -1,15 +1,15 @@
 package game
 
 March :: struct {
-	max_steps:      i32,
-	max_dist:       f32,
-	surf_eps:       f32,
-	shadow_steps:   i32,
-	shadow_k:       f32,
-	shadow_lod:     f32,
-	normal_eps:     f32,
-	lod_pixels:     f32,
-	normal_octaves: i32,
+	max_steps:      i32 `ui:"1,1024"`,
+	max_dist:       f32 `ui:"1,500"`,
+	surf_eps:       f32 `ui:"0.0001,0.01,%.4f"`,
+	shadow_steps:   i32 `ui:"1,4096"`,
+	shadow_k:       f32 `ui:"1,64"`,
+	shadow_lod:     f32 `ui:"1,16"`,
+	normal_eps:     f32 `ui:"0.0001,0.01,%.4f"`,
+	lod_pixels:     f32 `ui:"0.25,8"`,
+	normal_octaves: i32 `ui:"0,16"`,
 }
 
 MARCH_DEFAULT :: March {

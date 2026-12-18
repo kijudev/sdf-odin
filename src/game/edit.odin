@@ -5,26 +5,26 @@ import "core:math"
 import "core:math/linalg"
 
 Sphere :: struct {
-	radius: f32,
+	radius: f32 `ui:"0"`,
 }
 
 Box :: struct {
-	half_extents: Vec3,
+	half_extents: Vec3 `ui:"0"`,
 }
 
 Torus :: struct {
-	major_radius: f32,
-	minor_radius: f32,
+	major_radius: f32 `ui:"0"`,
+	minor_radius: f32 `ui:"0"`,
 }
 
 Capsule :: struct {
-	half_height: f32,
-	radius:      f32,
+	half_height: f32 `ui:"0"`,
+	radius:      f32 `ui:"0"`,
 }
 
 Cylinder :: struct {
-	half_height: f32,
-	radius:      f32,
+	half_height: f32 `ui:"0"`,
+	radius:      f32 `ui:"0"`,
 }
 
 Primitive :: union #no_nil {
@@ -43,12 +43,12 @@ Displacement_Kind :: enum u32 {
 
 Displacement :: struct {
 	kind:    Displacement_Kind,
-	amount:  f32,
-	scale:   f32,
-	gain:    f32,
-	octaves: i32,
-	falloff: f32,
-	step:    f32,
+	amount:  f32 `ui:"0"`,
+	scale:   f32 `ui:"0.001"`,
+	gain:    f32 `ui:"0,1"`,
+	octaves: i32 `ui:"1,16"`,
+	falloff: f32 `ui:"0"`,
+	step:    f32 `ui:"0.05,1"`,
 }
 
 DISPLACEMENT_DEFAULT :: Displacement {
@@ -60,12 +60,12 @@ DISPLACEMENT_DEFAULT :: Displacement {
 }
 
 Repeat :: struct {
-	count:   [3]i32,
-	spacing: Vec3,
-	jitter:  f32,
-	thin:    f32,
-	offset:  f32,
-	clump:   f32,
+	count:   [3]i32 `ui:"1,64"`,
+	spacing: Vec3 `ui:"0"`,
+	jitter:  f32 `ui:"0,0.9"`,
+	thin:    f32 `ui:"0,1"`,
+	offset:  f32 `ui:"0,1"`,
+	clump:   f32 `ui:"0"`,
 }
 
 Noise_Space :: enum u32 {
@@ -83,12 +83,12 @@ Edit_Op :: enum u32 {
 
 // Angles in degrees from flat. `bump` is how much of the bumps under the paint stay.
 Paint :: struct {
-	slope:         f32,
-	softness:      f32,
+	slope:         f32 `ui:"0,90"`,
+	softness:      f32 `ui:"0,45"`,
 	steep:         bool,
-	breakup:       f32,
-	breakup_scale: f32,
-	bump:          f32,
+	breakup:       f32 `ui:"0,1"`,
+	breakup_scale: f32 `ui:"0"`,
+	bump:          f32 `ui:"0,1"`,
 }
 
 PAINT_DEFAULT :: Paint {
@@ -100,22 +100,22 @@ PAINT_DEFAULT :: Paint {
 }
 
 Edit :: struct {
-	primitive:          Primitive,
+	primitive:          Primitive `ui:"-"`,
 	op:                 Edit_Op,
-	k:                  f32,
+	k:                  f32 `ui:"0,1"`,
 	order:              i32,
 	color:              Color,
-	color_blend:        f32,
-	color_noise:        f32,
-	color_noise_scale:  f32,
-	color_hue:          f32,
-	normal_noise:       f32,
-	normal_noise_scale: f32,
+	color_blend:        f32 `ui:"0,1"`,
+	color_noise:        f32 `ui:"0,1"`,
+	color_noise_scale:  f32 `ui:"0"`,
+	color_hue:          f32 `ui:"0,1"`,
+	normal_noise:       f32 `ui:"0"`,
+	normal_noise_scale: f32 `ui:"0"`,
 	noise_space:        Noise_Space,
 	seed:               u32,
 	displacement:       Displacement,
 	repeat:             Repeat,
-	paint:              Paint,
+	paint:              Paint `ui:"-"`,
 }
 
 EDIT_DEFAULT :: Edit {

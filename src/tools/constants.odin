@@ -16,6 +16,11 @@ GIZMO_X :: 0xD06A6A
 GIZMO_Y :: 0x7FB06F
 GIZMO_Z :: 0x6A8ED0
 
+// >------------------------------------------------------------------ Wireframe
+
+WIRE_NEAR :: 0.01
+WIRE_ALPHA :: 0.4
+
 // >---------------------------------------------------------------------- Nudge
 
 // Fraction of the distance to the camera per second, so things cross the screen at the same speed.
