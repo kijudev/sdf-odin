@@ -155,6 +155,11 @@ def has_tool(tool: str) -> bool:
 	else: return True
 
 def ensure_checked_out_with_commit(dir: str, repo: str, wanted_commit: str):
+	# A folder without .git was provided from outside (the Nix build is offline), use it as is.
+	if path.exists(dir) and not path.exists(path.join(dir, ".git")):
+		print(f"Using provided {dir}")
+		return
+
 	if not path.exists(dir):
 		exec(["git", "clone", repo, dir], f"Cloning {dir}")
 

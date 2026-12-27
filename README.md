@@ -15,6 +15,35 @@ Every shape is a distance function, ray marched per pixel in one fullscreen pass
 - **Lighting:** a sun and colored point lights with soft shadows, sky ambient and fog.
 - **UI:** Dear ImGui window to tweak the lights.
 
+## Install
+
+Needs a GPU with Vulkan drivers.
+
+**Linux:** download `sdf-odin-linux-x86_64.tar.gz` from [Releases](https://github.com/kijudev/sdf-odin/releases), extract it and run `./sdf`. SDL3 is bundled; glibc 2.39+ is required (Ubuntu 24.04+, Fedora 40+, Arch).
+
+### Nix
+
+Builds from source, about a minute the first time:
+
+```sh
+nix run github:kijudev/sdf-odin          # run without installing
+nix profile add github:kijudev/sdf-odin  # install
+nix run github:kijudev/sdf-odin/v0.1.0   # a tagged version
+```
+
+Or as a flake input:
+
+```nix
+inputs.sdf-odin = {
+  url = "github:kijudev/sdf-odin";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+
+environment.systemPackages = [ inputs.sdf-odin.packages.${pkgs.system}.default ];
+```
+
+Outside NixOS the Vulkan driver may need [nixGL](https://github.com/nix-community/nixGL).
+
 ## Running
 
 The dev shell provides Odin, Slang, SDL3, clang and `just`:
