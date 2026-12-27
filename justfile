@@ -13,3 +13,7 @@ build: shaders
 
 run: build
     ./build/sdf
+
+# $ORIGIN rpath lets a bundled libSDL3.so.0 next to the binary be found.
+release: shaders
+    odin build src -out:build/sdf -o:speed -extra-linker-flags:'-Wl,-rpath,$ORIGIN'
