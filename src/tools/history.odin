@@ -64,6 +64,7 @@ thing_spawn :: proc(stuff: Stuff) -> Thing {
 		game.Transform{pos = spawn_pos(stuff), rot = game.QUAT_IDENTITY},
 		history,
 	)
+	ecs.set_part(stuff, thing, .Edit, game.EDIT_DEFAULT, history)
 
 	ecs.commit(history, stuff.world, "New thing")
 	return thing

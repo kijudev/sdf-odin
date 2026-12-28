@@ -13,7 +13,7 @@ Every shape is a distance function, ray marched per pixel in one fullscreen pass
 - **Primitives:** sphere, box, torus, capsule, cylinder and terrain patch.
 - **Displacement:** 2D height noise for terrain on a box, 3D noise for bumps on any primitive.
 - **Lighting:** a sun and colored point lights with soft shadows, sky ambient and fog.
-- **UI:** Dear ImGui window to tweak the lights.
+- **UI:** a docked Dear ImGui editor: outliner and inspector by default, history, scene settings and shortcuts from the menu bar.
 
 ## Install
 

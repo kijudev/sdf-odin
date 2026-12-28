@@ -19,6 +19,8 @@ init :: proc(world: ^World) {
 	ecs.world_register_stash(world, .History, History)
 
 	ui := ecs.write_stash(world, .Ui, Ui)
+	ui.show_outliner = true
+	ui.show_inspector = true
 	ui.wireframe_color = hex_to_rgb(UI_GREY)
 	ui.wireframe_color.a = WIRE_ALPHA
 

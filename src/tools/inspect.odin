@@ -26,6 +26,28 @@ inspect_any :: proc(v: any) {
 	}
 }
 
+/*
+Draws `label` in the left column and sizes the next widget to fill the right one, so labels
+line up across nested sections. Returns the hidden label to give the widget.
+*/
+inspect_label :: proc(label: cstring) -> cstring {
+	column := imgui.GetWindowWidth() * INSPECT_LABEL_RATIO
+	pos := imgui.GetCursorScreenPos()
+	right := imgui.GetWindowPos().x + column - imgui.GetStyle().ItemSpacing.x
+	spaced, _ := strings.replace_all(string(label), "_", " ", context.temp_allocator)
+	text := strings.clone_to_cstring(spaced, context.temp_allocator)
+
+	imgui.AlignTextToFramePadding()
+	imgui.PushClipRect(pos, {right, pos.y + imgui.GetFrameHeight()}, true)
+	imgui.TextDisabled("%s", text)
+	imgui.PopClipRect()
+	if imgui.CalcTextSize(text).x > right - pos.x do imgui.SetItemTooltip("%s", text)
+
+	imgui.SameLine(column)
+	imgui.SetNextItemWidth(-math.F32_MIN)
+	return fmt.ctprintf("##%s", label)
+}
+
 @(private = "file")
 Range :: struct {
 	lo, hi: f32,
@@ -53,7 +75,17 @@ range_parse :: proc(tag: string, format: cstring) -> (r: Range) {
 }
 
 @(private = "file")
-inspect_field :: proc(label: cstring, ptr: rawptr, type: ^runtime.Type_Info, tag: string) {
+inspect_field :: proc(name: cstring, ptr: rawptr, type: ^runtime.Type_Info, tag: string) {
+	if reflect.is_struct(reflect.type_info_base(type)) {
+		imgui.SeparatorText(name)
+		imgui.PushID(name)
+		inspect_any(any{ptr, type.id})
+		imgui.PopID()
+		return
+	}
+
+	label := inspect_label(name)
+
 	switch type.id {
 	case f32:
 		r := range_parse(tag, "%.3f")
@@ -92,13 +124,8 @@ inspect_field :: proc(label: cstring, ptr: rawptr, type: ^runtime.Type_Info, tag
 	#partial switch info in reflect.type_info_base(type).variant {
 	case runtime.Type_Info_Enum:
 		enum_combo(label, ptr, type)
-	case runtime.Type_Info_Struct:
-		imgui.SeparatorText(label)
-		imgui.PushID(label)
-		inspect_any(any{ptr, type.id})
-		imgui.PopID()
 	case:
-		imgui.TextDisabled("%s: %v", label, type.id)
+		imgui.TextDisabled("%v", type.id)
 	}
 }
 
